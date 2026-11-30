@@ -52,8 +52,67 @@
 
 Before adding platform-specific logic:
 1. Check whether an abstraction already exists.
-2. Prefer shared behavior.
+2. Share behavior only where the verified Android and iOS contracts agree.
 3. Add platform branching only where behavior genuinely differs.
+
+### Preserve the other platform's contract
+
+- Before editing, classify the change as Android-only, iOS-only, or shared.
+  Inspect both platforms' callers, factories, overrides, fixtures, and relevant
+  tests for every affected shared method. A platform-specific task or class name
+  does not prove that a helper has only one platform as a consumer.
+- Treat base test classes, driver configuration, account/session helpers, shared
+  Page Objects, test classes, runners, and fixture loaders as shared unless their
+  consumers prove otherwise. State which behavior each platform must retain.
+- Put a platform-only fix in the existing platform implementation or adapter.
+  Reuse the common scenario and assertions. Where no adapter exists, make the
+  platform distinction explicit and preserve the other branch's behavior.
+  Do not duplicate an entire suite to avoid inspecting a shared dependency.
+- Do not change the other platform's defaults, login/recovery behavior, reset or
+  cleanup policy, navigation expectations, locators, or test data as a side effect
+  of making the requested platform pass. A genuinely shared behavior change must
+  have requirements and validation for both platforms.
+- Never replace a shared file with an older copy from another worktree or branch.
+  During an authorized integration, preserve both platforms' changes when resolving
+  conflicts; do not accept an entire shared file with `ours` or `theirs` without
+  reviewing the lost changes. A conflict-free Git merge is not proof of behavioral
+  compatibility.
+
+### Verify shared changes on both platforms before merging
+
+- Run the smallest relevant unit/contract checks for both platform branches when
+  executable shared code changes. Preserve or add meaningful coverage of the
+  behavior that must remain unchanged on the other platform.
+- If a shared change affects UI flow, authentication, setup/teardown, recovery,
+  or driver behavior, also run the affected scenario on Android and iOS against
+  suitable builds and data. Use targeted scenarios; a full regression is not
+  automatically required.
+- If the other platform cannot be checked, record the exact validation gap and
+  keep the shared change out of `main` until verified, unless the user explicitly
+  accepts that documented gap. A request to fix Android or iOS alone does not
+  waive verification of the other platform.
+- Before publication, review the final diff against freshly fetched `origin/main`
+  for unintended changes to either platform. Record the source revision (and a
+  working-tree fingerprint when dirty), builds, commands, and results per platform
+  in the PR. One platform's passing run does not validate the other; absent CI
+  checks and known-bug continuation runs are not passing compatibility checks.
+- Documentation-only changes require consistency and diff checks, not device runs.
+
+### Isolate parallel development, test state, and evidence
+
+- Parallel Android and iOS work must use separate worktrees and build/output
+  directories. Never edit or synchronize sources into another active task's
+  checkout, or run concurrent Maven processes in the same working directory.
+- Before a state-changing run, reserve its device, Appium session/ports, and QA
+  account for that run. Use distinct accounts or an exclusive lease when runs can
+  change the same progress, subscription, email, or program selection. Separate
+  worktrees alone do not isolate a shared backend account.
+- Bind fixtures to platform, app variant, environment, and required account state.
+  Do not substitute Android data or expectations for iOS, or vice versa, without
+  validating the contract. Do not overwrite another run's account record or state.
+- Keep logs, screenshots, page sources, and reports separate by platform, variant,
+  build, test, and run. Preserve the original failure and source revision; cleanup
+  or a later rerun must not replace another platform's or an earlier run's evidence.
 
 ## Test failures
 
