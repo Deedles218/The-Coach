@@ -23,6 +23,7 @@ import io.qameta.allure.Step;
 import lib.TestData;
 
 public class iOSDailyPlanPageObject extends DailyPlanPageObject {
+    private static final String POSTPONED_IMAGE = "@name='ItemMovedForward' or @name='MovedItemForwardWoman'";
     private int selectorTop;
     private String openedLessonTitle;
     private boolean soloPracticeReader;
@@ -89,7 +90,7 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
                 + " | " + SOLO_PRACTICE_TITLE + "/following-sibling::XCUIElementTypeOther//XCUIElementTypeStaticText[@name='Solo Practice' or @name='Practice']";
         CUSTOMIZATION_CATCH_UP_SECTION = "xpath://XCUIElementTypeStaticText[@name='TitleBlock.Title' and @label='TO CATCH-UP' and @visible='true']";
         CUSTOMIZATION_CATCH_UP_CARD = "id:daily_plan_catch_up_card";
-        CUSTOMIZATION_POSTPONED_ICON = "id:ItemMovedForward";
+        CUSTOMIZATION_POSTPONED_ICON = "xpath://XCUIElementTypeImage[(" + POSTPONED_IMAGE + ") and @visible='true']";
         CUSTOMIZATION_SINGLE_TASK = "id:daily_plan_customization_task";
         PROGRAM_PROGRESS_LABEL = "xpath://XCUIElementTypeStaticText[@visible='true' and contains(@name,'%')]";
         // The old tooltip uses the same title as the new popup; no invented id.
@@ -372,6 +373,18 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
     public static String unfinishedDailyPracticeCardLocator(String title) {
         return dailyPlanCardLocator("DAILY PRACTICE", title)
                 + "[not(.//XCUIElementTypeImage[starts-with(@name,'dailyCompletedCheckmark') and @visible='true'])]";
+    }
+
+    public static String postponedPracticeCardLocator(String section, String title) {
+        return dailyPlanCardLocator(section, title)
+                + "[.//XCUIElementTypeImage[(" + POSTPONED_IMAGE + ") and @visible='true']]";
+    }
+
+    @Step("Verify the exact practice has one postponed marker: {title}")
+    public void assertExactPracticePostponed(String section, String title) {
+        String card = postponedPracticeCardLocator(section, title);
+        waitForElementVisible(card, "The selected practice has no visible postponed marker", 10);
+        Assert.assertEquals("The postponed practice is absent or duplicated", 1, getAmountElements(card));
     }
 
     @Step("Select the observed Daily Plan day without completing activities: {expectedDay}")

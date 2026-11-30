@@ -45,8 +45,7 @@ public final class iOSKegelCustomizationPageObject extends iOSDailyPlanPageObjec
         touchAndHoldElement(target, .8);
         assertCustomizationActionsSheetIsDisplayed();
         moveSelectedCardToTomorrow();
-        waitForElementPresent(catchUpCardLocator(title) + "//XCUIElementTypeImage[@name='ItemMovedForward']",
-                "The exact moved practice has no clock icon", 10);
+        assertExactPracticePostponed("TO CATCH-UP", title);
     }
 
     public void returnToDayHeader() {

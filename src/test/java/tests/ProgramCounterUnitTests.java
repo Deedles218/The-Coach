@@ -49,6 +49,26 @@ public class ProgramCounterUnitTests {
         row.put("current_stage", null);
         row.put("total_stages", null);
         IOSMyProgramsPageObject.assertCounterMatchesProgram("Completed", row, null);
+        IOSMyProgramsPageObject.assertCounterMatchesProgram("COMPLETED", row, null);
+    }
+
+    @Test public void maintenanceCanHideItsTotalInTodayWithoutChangingItsDayUnit() {
+        IOSMyProgramsPageObject.assertCounterMatchesProgram("DAY 1 OF 35", program(), "Day 1");
+        IOSMyProgramsPageObject.assertCounterMatchesProgram("DAY 1", program(), "Day 1");
+    }
+
+    @Test(expected = AssertionError.class) public void hiddenDailyTotalCannotAcceptAnotherPosition() {
+        IOSMyProgramsPageObject.assertCounterMatchesProgram("DAY 1 OF 35", program(), "Day 2");
+    }
+
+    @Test(expected = AssertionError.class) public void hiddenDailyTotalCannotAcceptStageInsteadOfDay() {
+        IOSMyProgramsPageObject.assertCounterMatchesProgram("STAGE 1 OF 5", program(), "Day 1");
+    }
+
+    @Test(expected = AssertionError.class) public void aMissingTotalCannotHideTheWrongSavedDay() {
+        Map<String, Object> row = program();
+        row.put("current_program_day", 7);
+        IOSMyProgramsPageObject.assertCounterMatchesProgram("DAY 1", row, null);
     }
 
     @Test public void changingOnlyTheProgramDayCannotPassTheProgressPreservationCheck() {
@@ -60,6 +80,10 @@ public class ProgramCounterUnitTests {
         } catch (AssertionError expected) {
             Assert.assertTrue(expected.getMessage().contains("Switching changed progress"));
         }
+    }
+
+    @Test(expected = AssertionError.class) public void missingTotalRequiresCompactTodayEvidence() {
+        IOSMyProgramsPageObject.assertCounterMatchesProgram("DAY 1", program(), null);
     }
 
     private ProgramSelectionState state(Map<String, Object> program) {

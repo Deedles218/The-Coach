@@ -97,7 +97,7 @@ public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
         Assert.assertNotNull("Observe the Active Program's Daily Plan on this page object before opening My Programs",
                 dailyCounters.get((String) state.program(state.active()).get("title")));
         String titles = PROGRAM_LIST + "//XCUIElementTypeOther[XCUIElementTypeStaticText["
-                + "starts-with(@name,'STAGE ') or starts-with(@name,'DAY ') or @name='Completed']]/XCUIElementTypeStaticText[1]";
+                + "starts-with(@name,'STAGE ') or starts-with(@name,'DAY ') or @name='Completed' or @name='COMPLETED']]/XCUIElementTypeStaticText[1]";
         List<String> names = getElementAccessibleNames(titles);
         Set<String> expected = state.programs().stream().map(p -> (String) p.get("title"))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -116,7 +116,7 @@ public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
                     ? name.getRect().y > mainY && name.getRect().y < secondaryY
                     : name.getRect().y > secondaryY);
             List<String> details = getElementAccessibleNames(titleLocator + "/parent::XCUIElementTypeOther/"
-                    + "XCUIElementTypeStaticText[starts-with(@name,'STAGE ') or starts-with(@name,'DAY ') or @name='Completed']");
+                    + "XCUIElementTypeStaticText[starts-with(@name,'STAGE ') or starts-with(@name,'DAY ') or @name='Completed' or @name='COMPLETED']");
             Assert.assertEquals("Program must have exactly one counter or Completed label: " + title, 1, details.size());
             assertCounterMatchesProgram(details.get(0), row, dailyCounters.get(title));
         }
@@ -153,16 +153,27 @@ public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
     /** Daily Plan determines the unit; module metadata alone must never turn Day into Stage. */
     public static void assertCounterMatchesProgram(String displayed, Map<String, Object> row, String dailyPlan) {
         if ("completed".equals(row.get("status"))) {
-            Assert.assertEquals("Completed program has a numeric counter", "Completed", displayed);
+            Assert.assertTrue("Completed program has a numeric counter", "Completed".equalsIgnoreCase(displayed));
             return;
         }
-        if (dailyPlan != null) Assert.assertEquals("Selector counter differs from the same program's Daily Plan",
-                dailyPlan.toUpperCase(Locale.ROOT), displayed);
-        Assert.assertTrue("Program counter must be Day or Stage", displayed.matches("(?:DAY|STAGE) [0-9]+ OF [0-9]+"));
+        if (dailyPlan != null) {
+            String observed = dailyPlan.toUpperCase(Locale.ROOT);
+            if (observed.matches("(?:DAY|STAGE) [0-9]+")) {
+                Assert.assertTrue("Selector counter differs from the same program's Daily Plan",
+                        displayed != null && (displayed.equals(observed) || displayed.startsWith(observed + " OF ")));
+            } else Assert.assertEquals("Selector counter differs from the same program's Daily Plan", observed, displayed);
+        }
+        Assert.assertTrue("Program counter must be Day or Stage", displayed != null
+                && displayed.matches("(?:DAY|STAGE) [0-9]+(?: OF [0-9]+)?"));
+        if (!displayed.contains(" OF ")) {
+            Assert.assertTrue("A counter without a total requires the matching compact Today counter",
+                    dailyPlan != null && displayed.equalsIgnoreCase(dailyPlan));
+        }
         boolean day = displayed.startsWith("DAY ");
         String expected = (day ? "DAY " : "STAGE ")
-                + integer(row.get(day ? "current_program_day" : "current_stage")) + " OF "
-                + integer(row.get(day ? "total_program_stages" : "total_stages"));
+                + integer(row.get(day ? "current_program_day" : "current_stage"))
+                + (displayed.contains(" OF ") ? " OF "
+                + integer(row.get(day ? "total_program_stages" : "total_stages")) : "");
         Assert.assertEquals("Program counter differs from the saved position", expected, displayed);
     }
 
@@ -350,7 +361,8 @@ public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
             Assert.assertEquals("Today stage differs from its response", "Stage " + integer(metadata.get("module_current_day"))
                     + " of " + integer(metadata.get("module_total_days")), counter);
         } else Assert.assertEquals("Today day differs from its response", "Day " + integer(content.get("day"))
-                + " of " + integer(content.get("totalDays")), counter);
+                + (Boolean.FALSE.equals(metadata.get("show_remaining_days")) ? ""
+                : " of " + integer(content.get("totalDays"))), counter);
         List<Map<String, Object>> questions = (List<Map<String, Object>>) content.get("questions");
         Assert.assertFalse("Current Today response has no content", questions.isEmpty());
         int swipes = 0;
