@@ -155,6 +155,20 @@ public class AndroidProgramSelectionPageObject extends MainPageObject {
         waitForElementVisible(text("Your plan is ready"), "Summary did not open", 20);
     }
 
+    /** Setup for unrelated feature tests: use the zero-selection UI and verify the saved result. */
+    public void skipAdditionalPrograms(String main) {
+        waitForElementVisible(text("What else would you like to work on?"), "Secondary picker is absent", 15);
+        WebElement action = waitForElementVisible(id("btnContinue"), "Secondary Continue is absent", 10);
+        if (isElementEnabled(action)) {
+            selectOnly(Collections.emptyList());
+            openSummary();
+        } else {
+            waitForElementAndClick(text("SKIP"), "A separate Skip is required for zero Secondary", 10);
+            waitForElementVisible(text("Your plan is ready"), "Skip did not open Summary", 20);
+        }
+        assertSummary(main, Collections.emptyList(), Collections.emptyList());
+    }
+
     @Step("Verify informational Summary and the selected journeys")
     public void assertSummary(String main, List<String> chosen, List<String> available) {
         rewind();
@@ -236,11 +250,43 @@ public class AndroidProgramSelectionPageObject extends MainPageObject {
     }
 
     public void startDailyPlan(String main) {
-        waitForElementAndClick(id("btnAction"), "Go to my daily plan is unavailable", 10);
+        startDailyPlan(main, true);
+    }
+
+    public void startDailyPlan(String main, boolean registerNewEmail) {
+        startDailyPlan(main, registerNewEmail, true);
+    }
+
+    /** The tutorial test must observe and dismiss its own first-visit hints. */
+    public void startDailyPlanKeepingTutorial(String main) {
+        startDailyPlanKeepingTutorial(main, true);
+    }
+
+    public void startDailyPlanKeepingTutorial(String main, boolean registerNewEmail) {
+        startDailyPlan(main, registerNewEmail, false);
+    }
+
+    private void startDailyPlan(String main, boolean registerNewEmail, boolean dismissTutorials) {
+        beginDailyPlan();
+        if (new AndroidOnboardingPageObject(driver).isRequiredEmailVisible()) {
+            Assert.assertTrue("Fixture forbids email registration but email confirmation was shown", registerNewEmail);
+            confirmNewUserEmail();
+        }
         closeStartupPrompts();
-        new ProgramSwitchFeaturePageObject(driver).dismissProgramTooltipsIfPresent();
-        if (isElementVisible(id("containerMain"))) driver.navigate().back();
+        if (dismissTutorials) new AndroidCoachFlowPageObject(driver).dismissMainTabOverlaysIfPresent();
         Assert.assertEquals("Summary opened the wrong Daily Plan", main, new AndroidDailyPlanPageObject(driver).getActiveProgramName());
+    }
+
+    protected void confirmNewUserEmail() {
+        new AndroidNewUserEmailPageObject(driver).confirmNewMailbox();
+    }
+
+    /** Stops at the required email form so enforcement tests retain control of it. */
+    public void beginDailyPlan() {
+        waitForElementAndClick(id("btnAction"), "Go to my daily plan is unavailable", 10);
+        AndroidOnboardingPageObject onboarding = new AndroidOnboardingPageObject(driver);
+        onboarding.closePaywallsAndPopupsUntil(() -> isElementVisible(id("nav_graph_daily"))
+                || onboarding.isRequiredEmailVisible());
     }
 
     public void closeStartupPrompts() {

@@ -39,7 +39,7 @@ public class AndroidKegelPageObject extends AndroidDailyPlanPageObject {
     private void configureAnimatedKegelUi() {
         // The instruction GIF and workout animation do not become idle.
         // Match the existing KegelCasePageObject setting; retain explicit UI waits.
-        ((io.appium.java_client.android.AndroidDriver)driver).setSetting("waitForIdleTimeout",1000);
+        ((io.appium.java_client.android.AndroidDriver)driver).setSetting("waitForIdleTimeout",Platform.getInstance().androidUiIdleTimeout());
     }
     private void scroll(String container,String direction) {
         WebElement view=visible(container);Map<String,Object> args=new HashMap<String,Object>();
@@ -166,6 +166,10 @@ public class AndroidKegelPageObject extends AndroidDailyPlanPageObject {
         if(shown("rvContent")&&shown("btnClose")) {tap("btnClose");waitForElementNotVisible(id("rvContent"),"Info did not close",10);}
     }
     @Override public void openKegelPlayerInfo() {
+        Assert.assertFalse("Read the configured workout exercises before opening their information", workoutPhases.isEmpty());
+        // READY/REST have no exercise description. Do not tap their inactive information control.
+        createWait(30).withMessage("An actual workout exercise did not become active before opening its information")
+                .until(d -> workoutPhases.stream().anyMatch(phase -> isElementVisible(activeKegelPhase(phase))));
         tap("ivExerciseInfo");visible("rvContent");
         WebElement title=waitForElementVisible("xpath://*[@resource-id='"+P+"rvContent']"
                 +"//*[@resource-id='"+P+"tvHeader' or @resource-id='"+P+"tvTitle']",

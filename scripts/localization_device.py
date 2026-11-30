@@ -7,6 +7,8 @@ import plistlib
 import re
 import subprocess
 import sys
+import time
+import threading
 
 
 def command(*args):
@@ -51,6 +53,35 @@ def set_android_locale(udid, language, country):
         output = adb(udid, *args)
     if "result=-1" not in output or android_locale(udid) != language + "-" + country:
         raise RuntimeError("Android system-language change failed: " + output)
+    deadline = time.monotonic() + 12
+    pattern = r"(?:^|[- ])" + re.escape(language + "-r" + country) + r"(?:-|$)"
+    while not re.search(pattern, adb(udid, "shell", "am", "get-config")):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Android resources did not apply the requested system locale")
+        threading.Event().wait(0.2)
+
+
+def android_app_locales(udid, app_id):
+    if not re.fullmatch(r"[A-Za-z0-9_.]+", app_id):
+        raise ValueError("Invalid Android application package")
+    value = adb(udid, "shell", "cmd", "locale", "get-app-locales", app_id, "--user", "0")
+    match = re.search(r"\bare \[([^]]*)\]", value)
+    if not match:
+        raise ValueError("Cannot read the selected application's Android locales")
+    locales = [tag.strip() for tag in match[1].split(",") if tag.strip()]
+    if any(not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*", tag) for tag in locales):
+        raise ValueError("Unexpected Android app locale format")
+    return locales
+
+
+def set_android_app_locales(udid, app_id, locales):
+    if android_app_locales(udid, app_id) == locales:
+        return
+    if any(not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*", tag) for tag in locales):
+        raise ValueError("Unexpected Android app locale format")
+    adb(udid, "shell", "cmd", "locale", "set-app-locales", app_id, "--user", "0", "--locales", ",".join(locales))
+    if android_app_locales(udid, app_id) != locales:
+        raise RuntimeError("Android app locales were not restored")
 
 
 def app_preferences(udid, path):
@@ -80,6 +111,9 @@ def prepare(state):
     if state["platform"] == "ios":
         stop_ios_language_clients(state)
         update_app_language(state["udid"], state["appPreferences"], None)
+    elif "appLocales" in state:
+        adb(state["udid"], "shell", "am", "force-stop", state["appId"])
+        set_android_app_locales(state["udid"], state["appId"], [])
 
 
 def language_menu_preferences(languages):
@@ -105,7 +139,10 @@ def snapshot(platform, udid, app_id):
                     appPreferences=str(preferences), appLanguages=app_data.get("AppleLanguages"))
     if platform != "android" or not re.fullmatch(r"emulator-[0-9]+", udid):
         raise ValueError("Use an explicit Android test emulator")
-    return dict(platform=platform, udid=udid, appId=app_id, locale=android_locale(udid))
+    state = dict(platform=platform, udid=udid, appId=app_id, locale=android_locale(udid))
+    if int(adb(udid, "shell", "getprop", "ro.build.version.sdk")) >= 33:
+        state["appLocales"] = android_app_locales(udid, app_id)
+    return state
 
 
 def restore(state):
@@ -120,8 +157,11 @@ def restore(state):
         if any(restored[key] != state[key] for key in ("languages", "locale", "appLanguages")):
             raise RuntimeError("iOS language preferences did not restore to the snapshot")
     else:
+        adb(udid, "shell", "am", "force-stop", state["appId"])
         lang, country = state["locale"].split("-")
         set_android_locale(udid, lang, country)
+        if "appLocales" in state:
+            set_android_app_locales(udid, state["appId"], state["appLocales"])
 
 
 def main(args):

@@ -20,7 +20,11 @@ public final class AndroidCartPageObject extends MainPageObject {
     private static final String WEB = "//android.webkit.WebView";
     private static final String LOGO = WEB + "//android.view.View[@clickable='true' and starts-with(@content-desc,'logo-primary-')]";
     private static final String CART = "xpath:" + LOGO + "/../android.view.View[@clickable='true' and "
-            + "(@content-desc='cart' or ./android.widget.TextView[string-length(@text)>0 and translate(@text,'0123456789','')=''])]";
+            + "(@content-desc='cart' or ./android.widget.TextView[string-length(@text)>0 and translate(@text,'0123456789','')=''])]"
+            // The current Store exposes the empty-cart icon as an unnamed Button.
+            // Its one-child wrapper is a sibling of the logo, never a page-wide fallback.
+            + " | " + LOGO + "/../android.view.View[count(./*)=1]/android.widget.Button"
+            + "[@clickable='true' and string-length(@text)=0 and string-length(@content-desc)=0]";
     private static final String DRAWER_CLOSE = "xpath:" + WEB + "//android.widget.Button[@text='Close' or @content-desc='Close']";
     private static final String EMPTY = "xpath:" + WEB + "//android.widget.TextView[@text='Your cart is empty']";
     private static final String TOTAL = "xpath:" + WEB + "//android.widget.TextView[@text='Total']";
@@ -125,7 +129,11 @@ public final class AndroidCartPageObject extends MainPageObject {
         waitForElementVisible("xpath:" + WEB, "Store WebView did not open", 25);
         if (!isElementVisible(DRAWER_CLOSE)) {
             reveal(CART, "down");
-            waitForElementAndClick(CART, "Cannot open the Store cart from its header", 15);
+            List<WebElement> actions = driver.findElements(getLocatorByString(CART)).stream()
+                    .filter(WebElement::isDisplayed).collect(Collectors.toList());
+            Assert.assertEquals("The Store header must expose exactly one reviewed cart control", 1, actions.size());
+            Assert.assertTrue("The Store cart control is disabled", isElementEnabled(actions.get(0)));
+            actions.get(0).click();
         }
         createWait(20).withMessage("Store cart did not show its item total or empty state")
                 .until(ignored -> isElementVisible(DRAWER_CLOSE) && (isElementVisible(EMPTY) || isElementVisible(TOTAL)));

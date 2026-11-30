@@ -40,6 +40,14 @@ public final class ProgramSwitchFeaturePageObject extends MainPageObject {
 
     public String activeProgram() { return today.getActiveProgramName(); }
 
+    public boolean isFirstTooltipVisible() { return isElementVisible(firstTooltip()); }
+    public boolean isSecondTooltipVisible() { return isElementVisible(secondTooltip()); }
+    public boolean isConfirmationVisible() { return isElementVisible(confirmation()); }
+    public String androidProgress() {
+        Assert.assertTrue("Progress checkpoint is Android-only", android);
+        return waitForElementVisible("id:" + ANDROID_ID + "tvPercentages", "Daily progress is absent", 10).getText();
+    }
+
     private String firstTooltip() {
         return android
                 ? "xpath://*[normalize-space(@text)='Tap to explore other programs']"
@@ -119,11 +127,12 @@ public final class ProgramSwitchFeaturePageObject extends MainPageObject {
                 }, preparedAnswers);
     }
 
-    private void completeDailyPlanItem(String title, Runnable beforeReturningToToday,
-                                       Map<String, String> preparedAnswers) {
-        Assert.assertTrue("An explicit Daily Plan item title must not be blank",
-                title == null || !title.trim().isEmpty());
-        String item = title != null && android
+    public String firstDailyLessonTitle() {
+        return waitForElementVisible(dailyItemLocator(null), "First Daily lesson is absent", 10).getText();
+    }
+
+    private String dailyItemLocator(String title) {
+        return title != null && android
                 ? "xpath://*[@resource-id='" + ANDROID_ID + "cvLessonContainer']"
                     + "//*[@resource-id='" + ANDROID_ID + "tvLessonName' and @text=" + Quotes.escape(title) + "]"
                 : title != null
@@ -134,6 +143,13 @@ public final class ProgramSwitchFeaturePageObject extends MainPageObject {
                             + "tvTagText' and starts-with(@text,'Lesson 1')]])[1]//*[@resource-id='" + ANDROID_ID + "tvLessonName']"
                         : "xpath:(//XCUIElementTypeOther[@name='DailyPlanItem' and .//XCUIElementTypeStaticText[@name='Lesson 1']])[1]"
                             + "//XCUIElementTypeStaticText[not(@name='Lesson 1')][1]";
+    }
+
+    private void completeDailyPlanItem(String title, Runnable beforeReturningToToday,
+                                       Map<String, String> preparedAnswers) {
+        Assert.assertTrue("An explicit Daily Plan item title must not be blank",
+                title == null || !title.trim().isEmpty());
+        String item = dailyItemLocator(title);
         if (title != null) {
             for (int swipe = 0; swipe < 10 && !isElementVisible(item); swipe++) today.mobileSwipeUp();
         }
@@ -160,24 +176,24 @@ public final class ProgramSwitchFeaturePageObject extends MainPageObject {
             }
             WebElement next = waitForElementEnabled(continueButton, "Cannot advance Daily Plan item", 15);
             assertContentAccessible(content);
-            String before = driver.getPageSource();
+            String before = readerContentSignature();
             next.click();
             createWait(10).withMessage("Daily Plan content did not advance; check its answer fixture")
                     .until(ignored -> {
                         assertContentAccessible(content);
-                        return !before.equals(driver.getPageSource());
+                        return !before.equals(readerContentSignature());
                     });
             if (page == 19) Assert.fail("Daily Plan item did not reach FINISH within 20 pages");
         }
         if (android) {
             String rating = "id:" + ANDROID_ID + "rvFeedBackDetails";
             String reaction = "id:" + ANDROID_ID + "button_like";
-            String todayTab = "id:" + ANDROID_ID + "nav_graph_daily";
-            waitForFirstElementPresent(new String[]{rating, reaction, todayTab},
+            String todayStage = "id:" + ANDROID_ID + "tvDaysNumber";
+            waitForFirstElementPresent(new String[]{rating, reaction, todayStage},
                     "Android did not open Today or optional feedback after Finish", 15);
             if (isElementVisible(rating) || isElementVisible(reaction)) {
                 waitForElementAndClick("id:" + ANDROID_ID + "btnClose", "Cannot close optional lesson feedback", 10);
-                waitForElementPresent(todayTab, "Today did not return after closing lesson feedback", 10);
+                waitForElementVisible(todayStage, "Today did not return after closing lesson feedback", 10);
             }
         }
         if (!android && isElementVisible("xpath://XCUIElementTypeStaticText[@name='How would you rate the lesson?' and @visible='true']")) {
@@ -196,10 +212,42 @@ public final class ProgramSwitchFeaturePageObject extends MainPageObject {
                 content.isContentPaywallVisible());
     }
 
-    public void openSelector() { today.openProgramSelector(); }
+    private String readerContentSignature() {
+        if (!android) return driver.getPageSource();
+        java.util.List<String> text = getElementAccessibleNames("xpath://*[@resource-id='" + ANDROID_ID
+                + "rvLessonDetail']//*[@text!=''] | //*[@resource-id='" + ANDROID_ID + "bContinueLesson']");
+        Assert.assertFalse("Android reader has no content or action", text.isEmpty());
+        return text.toString();
+    }
+
+    public void openSelector() {
+        if (android && AndroidProgramSelectorPageObject.isActivationFlow())
+            new lib.ui.android.AndroidMyProgramsPageObject(driver).openProgramSelector();
+        else today.openProgramSelector();
+    }
+
+    public void returnToDailyAfterTooltip() {
+        Assert.assertTrue("This continuation uses Android's system Back", android);
+        new AndroidProgramSelectorPageObject(driver).dismissSelectorIfOpen();
+    }
+
+    public void ensureSavedDestination(String title) {
+        Assert.assertTrue("Supplemental destination preparation requires Android v3", android && AndroidProgramSelectorPageObject.isActivationFlow());
+        AndroidProgramSelectorPageObject selector = new AndroidProgramSelectorPageObject(driver);
+        if (!selector.getProgramNamesFromSelector().contains(title)) {
+            new lib.ui.android.AndroidMyProgramsPageObject(driver).openAllPrograms();
+            lib.ui.android.AndroidProgramSelectionPageObject picker = new lib.ui.android.AndroidProgramSelectionPageObject(driver);
+            picker.toggle(title);
+            picker.addSelectedPrograms(1);
+        }
+    }
 
     public void selectProgramForFirstTime(String title) {
         Assert.assertFalse("Program title cannot contain a quote in this fixture", title.contains("'"));
+        if (android && AndroidProgramSelectorPageObject.isActivationFlow()) {
+            new lib.ui.android.AndroidMyProgramsPageObject(driver).chooseSavedProgram(title);
+            return;
+        }
         String item = android
                 ? "xpath://*[@resource-id='" + ANDROID_ID + "rvActivePrograms']//*[@resource-id='" + ANDROID_ID
                     + "tvTitle' and @text='" + title + "']"
@@ -254,6 +302,10 @@ public final class ProgramSwitchFeaturePageObject extends MainPageObject {
 
     public void waitForProgram(String title) {
         createWait(20).until(driver -> title.equalsIgnoreCase(activeProgram()));
+    }
+
+    public void waitForDecisionOrProgram(String title) {
+        createWait(20).until(driver -> isConfirmationVisible() || title.equalsIgnoreCase(activeProgram()));
     }
 
     public void assertConfirmationAbsent() {

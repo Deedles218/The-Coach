@@ -591,8 +591,9 @@ public class AndroidExplorePageObject extends ExplorePageObject {
 
     @Step("Verify card titles are available for analytics")
     public void assertConfiguredCardTitlesAreNonEmpty() {
-        revealConfiguredItem(MASTER_CLASSES_SECTION_TITLE);
-        List<WebElement> titles = driver.findElements(getLocatorByString(CARD_TITLE_NODES));
+        String cardTitles = MASTER_CLASSES_CARDS + "//*[@resource-id='" + ID_PREFIX + "tv_title']";
+        revealConfiguredItem(cardTitles);
+        List<WebElement> titles = driver.findElements(getLocatorByString(cardTitles));
         Assert.assertFalse("Configured cards must expose at least one title", titles.isEmpty());
         for (WebElement title : titles) {
             Assert.assertFalse("Configured card title must not be empty", title.getText().trim().isEmpty());
@@ -711,6 +712,14 @@ public class AndroidExplorePageObject extends ExplorePageObject {
             }
             throw timeout;
         }
+    }
+
+    @Step("Open the configured Android masterclass card")
+    public void openMasterclassCard(String title) {
+        String card = MASTER_CLASSES_CARDS + "[.//*[@resource-id='" + ID_PREFIX
+                + "tv_title' and @text=" + xpathValue(title) + "]]";
+        revealConfiguredItem(card);
+        waitForElementAndClick(card, "Configured masterclass card is not tappable", 15);
     }
 
     @Override

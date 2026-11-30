@@ -30,6 +30,12 @@ class EvidenceError(RuntimeError):
     pass
 
 
+def gender_header(package):
+    if package not in ("com.vamapps.thecoach", "com.vamapps.thecoach.forher"):
+        raise EvidenceError("Unsupported Android artifact package")
+    return "F" if package.endswith(".forher") else "M"
+
+
 def adb(serial, *args):
     if not re.fullmatch(r"[A-Za-z0-9_.:-]+", serial):
         raise EvidenceError("Invalid Android serial")
@@ -40,10 +46,23 @@ def adb(serial, *args):
     return result.stdout
 
 
-def session(serial, allow_anonymous=False):
+def installed_build(serial, package="com.vamapps.thecoach"):
+    if package not in ("com.vamapps.thecoach", "com.vamapps.thecoach.forher"):
+        raise EvidenceError("Unsupported Android artifact package")
+    info = adb(serial, "shell", "dumpsys", "package", package).decode()
+    version = re.search(r"\bversionName=([^\s]+)", info)
+    build = re.search(r"\bversionCode=(\d+)", info)
+    if not version or not build:
+        raise EvidenceError("Cannot verify installed Android version")
+    return {"version": version[1], "build": build[1], "debuggable": "DEBUGGABLE" in info}
+
+
+def session(serial, allow_anonymous=False, package="com.vamapps.thecoach"):
     if os.environ.get("COACH_ANDROID_EVIDENCE_PACKAGE"):
         return debug_session(serial, allow_anonymous)
-    base = "/data/data/com.vamapps.thecoach/shared_prefs/"
+    if package not in ("com.vamapps.thecoach", "com.vamapps.thecoach.forher"):
+        raise EvidenceError("Unsupported Android release package")
+    base = "/data/data/" + package + "/shared_prefs/"
     files = adb(serial, "shell", "ls", base).decode().splitlines()
     names = [f for f in files if f.startswith("com.google.firebase.auth.api.Store.") and f.endswith(".xml")]
     if len(names) != 1:
@@ -54,12 +73,20 @@ def session(serial, allow_anonymous=False):
         raise EvidenceError("Android session is missing or anonymous")
     user = users[0]
     token = json.loads(user["cachedTokenState"])["access_token"]
+    cached_payload = token.split(".")[1]
+    cached_claims = json.loads(base64.urlsafe_b64decode(cached_payload + "=" * (-len(cached_payload) % 4)))
+    refreshed = [x for x in root if x.get("name") == "com.google.firebase.auth.GET_TOKEN_RESPONSE."
+                 + str(cached_claims.get("user_id"))]
+    if len(refreshed) > 1:
+        raise EvidenceError("Expected one current Firebase token response")
+    if refreshed:
+        token = json.loads(refreshed[0].text)["access_token"]
     payload = token.split(".")[1]
     claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
     uid = claims.get("user_id")
     identities = [json.loads(x) if isinstance(x, str) else x for x in user["userInfos"]]
     if (not isinstance(uid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", uid)
-            or claims.get("sub") != uid or claims.get("exp", 0) <= time.time()
+            or cached_claims.get("user_id") != uid or claims.get("sub") != uid or claims.get("exp", 0) <= time.time()
             or not any(x.get("userId") == uid for x in identities)):
         raise EvidenceError("Android session UID/token is inconsistent or expired")
     return uid, token
@@ -98,13 +125,9 @@ def read_content(serial, program, day, boundary):
     uid, token = session(serial)
     if uid != os.environ.get("COACH_EXPECTED_PROGRAM_UID"):
         raise EvidenceError("Wrong Android module account")
-    package = adb(serial, "shell", "dumpsys", "package", "com.vamapps.thecoach").decode()
-    version = re.search(r"versionName=([^\s]+)", package)
-    build = re.search(r"versionCode=(\d+)", package)
-    if not version or not build:
-        raise EvidenceError("Cannot verify installed Android version")
-    headers = {"Authorization": "FirebaseToken " + token, "AppVersion": version[1],
-               "BuildVersion": build[1], "X-Gender": "male", "Language": "en",
+    build = installed_build(serial)
+    headers = {"Authorization": "FirebaseToken " + token, "AppVersion": build["version"],
+               "BuildVersion": build["build"], "X-Gender": gender_header("com.vamapps.thecoach"), "Language": "en",
                "Timezone": "Europe/Samara", "Cache-Control": "no-cache"}
     opener = urllib.request.build_opener(NoRedirect())
     def get(route):

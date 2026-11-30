@@ -43,6 +43,9 @@ public class AndroidDailyPlanPageObject extends DailyPlanPageObject {
             FIRST_PRACTICE_CARD + "//android.widget.TextView[@resource-id='" + ID_PREFIX + "tvLessonName']";
     private static final String FIRST_PRACTICE_TYPE_IN_SECTION =
             FIRST_PRACTICE_CARD + "//android.widget.TextView[@resource-id='" + ID_PREFIX + "tvTagText']";
+    private static final String WEB_PRACTICE_TITLE = "xpath://android.webkit.WebView//*[@resource-id='welcome-screen']";
+    private static final String WEB_PRACTICE_START = "xpath://android.webkit.WebView//*[@text='Start' or @text='Start the Quiz']";
+    private String openedPracticeTitle;
     protected static final String FIRST_LESSON_CARD_IN_SECTION =
             "xpath://android.widget.TextView[@resource-id='" + ID_PREFIX + "tvGroupName' and @text='DAILY LESSONS']"
                     + "/parent::android.widget.LinearLayout/following-sibling::*[1][self::android.view.ViewGroup]"
@@ -107,10 +110,18 @@ public class AndroidDailyPlanPageObject extends DailyPlanPageObject {
     }
     @Override public void openFirstDailyPractice() {
         assertDailyPracticeIsDisplayed();
+        openedPracticeTitle = waitForElementVisible(FIRST_PRACTICE_TITLE, "Practice title is absent", 10).getText();
         waitForElementAndClick(FIRST_PRACTICE_CARD, "Cannot open practice", 10);
-        waitForFirstElementPresent(new String[]{aid("tvGoalTitle"),aid("viewPlayer"),aid("tvControlHeader")}, "Practice start or guide video is absent", 20);
+        waitForFirstElementPresent(new String[]{aid("tvGoalTitle"),aid("viewPlayer"),aid("tvControlHeader"),WEB_PRACTICE_TITLE}, "Practice start or guide video is absent", 20);
     }
     @Override public void assertDailyPracticeScreenIsDisplayed() {
+        if (isElementVisible(WEB_PRACTICE_TITLE)) {
+            String expectedTitle = System.getProperty("coach.dailyPlan.practiceTitle", openedPracticeTitle);
+            Assert.assertEquals("The web practice has an unexpected reviewed title", expectedTitle,
+                    waitForElementVisible(WEB_PRACTICE_TITLE, "Web practice title is absent", 10).getText());
+            waitForElementEnabled(WEB_PRACTICE_START, "Web practice Start is unavailable", 10);
+            return;
+        }
         if(isElementVisible(aid("tvControlHeader"))) {
             waitForElementVisible(aid("tvTextContent"),"Practice instructions are absent",10);
             waitForElementEnabled(aid("bContinueLesson"),"Practice Continue is unavailable",10);
@@ -125,6 +136,12 @@ public class AndroidDailyPlanPageObject extends DailyPlanPageObject {
         waitForElementEnabled(aid("btStartWork"), "Practice start unavailable", 10);
     }
     @Override public void returnFromDailyPracticeToDailyPlan() {
+        if (isElementVisible(WEB_PRACTICE_TITLE)) {
+            driver.navigate().back();
+            waitForElementNotVisible(WEB_PRACTICE_TITLE, "The web practice remained open after Back", 10);
+            waitForElementVisible(aid("rvQuestions"), "Today did not return from the web practice", 15);
+            return;
+        }
         waitForElementAndClick(isElementVisible(aid("tvControlHeader"))?aid("ivButtonClose"):aid("btnNavigateUp"), "Cannot close practice", 10);
         waitForFirstElementPresent(new String[]{aid("tvDialogtitle"),aid("rvQuestions")},"Practice did not reach exit confirmation or Today",10);
         if(isElementVisible(aid("tvDialogtitle")))waitForElementAndClick(aid("btnYes"),"Cannot quit unfinished practice",10);

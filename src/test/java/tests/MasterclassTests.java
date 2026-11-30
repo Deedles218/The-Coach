@@ -112,8 +112,6 @@ public class MasterclassTests extends CoreTestCase {
         course.tapPlayerControl("Play");
         course.waitForPositionToAdvance(paused + 10);
         course.pausePlayer();
-        course.tapPlayerControl("Close");
-        course.assertPurchased();
-        course.backToExplore();
+        course.closePlayerAndReturnToExplore();
     }
 }

@@ -14,7 +14,8 @@ class DestinationEvidenceTests(unittest.TestCase):
             return io.BytesIO(json.dumps(data).encode())
         with patch.dict(os.environ,env,clear=True),patch.object(reader,'session',return_value=('named-fixture','unused-token')), \
              patch('read_android_email_enforcement.installed_build',return_value={'version':'1.45.6','build':'357'}) as build, \
-             patch.object(reader.urllib.request,'build_opener') as opener,patch.object(reader,'_oracle',return_value={'checked':True}):
+             patch.object(reader.urllib.request,'build_opener') as opener,patch.object(reader,'_oracle',return_value={'checked':True}), \
+             patch.object(reader,'release_build',return_value={'version':'1.45.7','build':'357'}):
             opener.return_value.open.side_effect=response
             result=reader.read('qa-device','keep_it_hard',int(time.time()*1000))
         return requests,result,build
@@ -23,9 +24,9 @@ class DestinationEvidenceTests(unittest.TestCase):
         self.assertTrue(result['checked']);build.assert_called_once_with('qa-device','com.vamapps.thecoach')
         self.assertEqual('1.45.6',requests[0].get_header('Appversion'));self.assertEqual('357',requests[0].get_header('Buildversion'))
         self.assertTrue(all(r.full_url.startswith('https://coach-preprod-cf87bfd42b85.herokuapp.com/') for r in requests))
-    def test_legacy_root_emulator_headers_and_host_are_preserved(self):
+    def test_release_root_emulator_uses_installed_build_and_production_host(self):
         requests,_,build=self.read(debug=False);build.assert_not_called()
-        self.assertEqual('1.40.21',requests[0].get_header('Appversion'));self.assertEqual('339',requests[0].get_header('Buildversion'))
+        self.assertEqual('1.45.7',requests[0].get_header('Appversion'));self.assertEqual('357',requests[0].get_header('Buildversion'))
         self.assertTrue(all(r.full_url.startswith('https://content.the.coach/') for r in requests))
     def test_wrong_backend_email_is_rejected(self):
         with self.assertRaisesRegex(RuntimeError,'Wrong fixture email'):self.read(email='another@example.test')

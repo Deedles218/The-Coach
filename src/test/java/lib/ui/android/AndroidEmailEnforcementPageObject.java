@@ -1,5 +1,6 @@
 package lib.ui.android;
 
+import io.appium.java_client.HasSettings;
 import io.appium.java_client.HasOnScreenKeyboard;
 import io.appium.java_client.android.nativekey.AndroidKey;
 import io.appium.java_client.android.nativekey.KeyEvent;
@@ -30,6 +31,8 @@ public final class AndroidEmailEnforcementPageObject extends AndroidCoachFlowPag
     public static final String FORM_TITLE = "ENTER YOUR EMAIL TO SYNC YOUR PROGRESS AND SETTINGS";
     private static final String NOTIFICATION_DENY =
             "id:com.android.permissioncontroller:id/permission_deny_button";
+    private static final String GOOGLE_NOTIFICATION_DENY =
+            "id:com.google.android.permissioncontroller:id/permission_deny_button";
     private static final Pattern COUNTDOWN = Pattern.compile(".*\\b(?:[1-9]|[1-5][0-9]|60)$");
     private final EmailEnforcementFixture fixture;
     private final String prefix = Platform.getInstance().getAndroidAppPackage() + ":id/";
@@ -52,6 +55,9 @@ public final class AndroidEmailEnforcementPageObject extends AndroidCoachFlowPag
     }
 
     private String id(String name) { return "id:" + prefix + name; }
+    private String selectedTab(String name) {
+        return "xpath://android.widget.FrameLayout[@resource-id='" + prefix + name + "' and @selected='true']";
+    }
     private String text(String value) { return "xpath://*[@text=" + Quotes.escape(value) + "]"; }
     private String title() { return text(release == null ? FORM_TITLE : release.formTitle); }
     private String remindLater() {
@@ -60,7 +66,7 @@ public final class AndroidEmailEnforcementPageObject extends AndroidCoachFlowPag
 
     public void waitForLaunchEntry() {
         waitForFirstElementPresent(new String[]{title(), id("clPaywallContainer"), id("btnClose"),
-                id("tvHeader"), id("nav_graph_daily"), NOTIFICATION_DENY,
+                id("tvHeader"), id("nav_graph_daily"), NOTIFICATION_DENY, GOOGLE_NOTIFICATION_DENY,
                 "id:com.android.systemui:id/immersive_cling_title", "xpath://android.webkit.WebView"},
                 "Android launch did not reach a known destination", 30);
     }
@@ -90,11 +96,10 @@ public final class AndroidEmailEnforcementPageObject extends AndroidCoachFlowPag
     }
 
     public void waitForWelcome() {
-        waitForFirstElementPresent(new String[]{id("btnSignInAnonymous"), NOTIFICATION_DENY},
+        waitForFirstElementPresent(new String[]{id("btnSignInAnonymous"), NOTIFICATION_DENY, GOOGLE_NOTIFICATION_DENY},
                 "Fresh installation did not reach Welcome", 30);
-        if (isElementVisible(NOTIFICATION_DENY)) {
-            waitForElementAndClick(NOTIFICATION_DENY, "Cannot dismiss the notification prompt", 8);
-            waitForElementNotVisible(NOTIFICATION_DENY, "Notification prompt did not close", 8);
+        if (isElementVisible(NOTIFICATION_DENY) || isElementVisible(GOOGLE_NOTIFICATION_DENY)) {
+            new AndroidPermissionPageObject(driver).dismissSystemNotificationPromptIfPresent();
         }
         waitForElementVisible(id("btnSignInAnonymous"), "Welcome did not finish loading", 15);
     }
@@ -142,7 +147,21 @@ public final class AndroidEmailEnforcementPageObject extends AndroidCoachFlowPag
         assertStage(stage);
     }
 
-    public boolean isDailyVisible() { return isElementVisible(TAB_TODAY_SELECTED); }
+    public boolean isDailyVisible() { return isElementVisible(selectedTab("nav_graph_daily")); }
+
+    public boolean isRequestVisible() { return isElementVisible(title()); }
+
+    /** Let a delayed request win over the briefly visible Daily during OTP fixture preparation. */
+    public boolean waitForOptionalRequestOrDaily() {
+        long stableAfter = System.nanoTime() + Duration.ofSeconds(3).toNanos();
+        int destination = createWait(25).withMessage("OTP preparation reached neither an email request nor Today")
+                .until(d -> {
+                    if (isRequestVisible()) return 1;
+                    return System.nanoTime() >= stableAfter && isDailyVisible() ? 0 : null;
+                });
+        if (destination == 0) waitForDaily();
+        return destination == 1;
+    }
 
     public void assertPreviouslyDisplayedFirstRequest() {
         waitForElementVisible(title(), "The previous APK did not show its first email request", 20);
@@ -161,15 +180,31 @@ public final class AndroidEmailEnforcementPageObject extends AndroidCoachFlowPag
         waitForElementAndClick("cross".equals(action) ? id("btnNavigateUp") : remindLater(),
                 "Optional email dismissal is unavailable: " + action, 8);
         waitForElementNotVisible(title(), "Email form did not close", 10);
-        if (stage == Stage.E2 && release == null) {
-            waitForElementVisible(text(fixture.required("stage.E2.warning.title")), "E2 warning is absent", 10);
-            waitForElementVisible(text(fixture.required("stage.E2.warning.message")), "E2 warning copy is absent", 10);
-            waitForElementEnabled(fixture.required("stage.E2.warning.add"), "Link email is unavailable", 10);
-            waitForElementAndClick(fixture.required("stage.E2.warning.later"), "Warning cannot be postponed", 10);
-            waitForElementNotVisible(text(fixture.required("stage.E2.warning.title")), "E2 warning did not close", 10);
-        }
+        // On the release form, Later returns directly to Daily (COA-9766).
+        // Cross and the older debug fixture retain their separate warning.
+        if (stage == Stage.E2 && (release == null || "cross".equals(action))) dismissSecondRequestWarning();
         waitForDaily();
         assertNoRequest();
+    }
+
+    private void dismissSecondRequestWarning() {
+        // Release-stage preparation and the upgrade cases dismiss E2 before switching locale.
+        if (release != null) Assert.assertEquals("Prepare the E2 warning in English", ReleaseCopy.EN, release);
+        String heading = release == null ? text(fixture.required("stage.E2.warning.title"))
+                : "xpath://*[@resource-id='" + prefix + "tvDialogtitle' and @text='Email will be required soon']";
+        String message = release == null ? text(fixture.required("stage.E2.warning.message"))
+                : "xpath://*[@resource-id='" + prefix + "tvDialogDescription' and @text="
+                + Quotes.escape("Next time you will need to link your email to keep using the app. "
+                + "This keeps your progress and subscription safe.") + "]";
+        String add = release == null ? fixture.required("stage.E2.warning.add")
+                : "xpath://*[@resource-id='" + prefix + "btnNo' and @text='LINK EMAIL']";
+        String later = release == null ? fixture.required("stage.E2.warning.later")
+                : "xpath://*[@resource-id='" + prefix + "btnYes' and @text='REMIND ME LATER']";
+        waitForElementVisible(heading, "E2 warning is absent", 10);
+        waitForElementVisible(message, "E2 warning copy is absent", 10);
+        waitForElementEnabled(add, "Link email is unavailable", 10);
+        waitForElementAndClick(later, "Warning cannot be postponed", 10);
+        waitForElementNotVisible(heading, "E2 warning did not close", 10);
     }
 
     public void waitForDaily() {
@@ -177,7 +212,7 @@ public final class AndroidEmailEnforcementPageObject extends AndroidCoachFlowPag
             waitForElementVisible(fixture.required("daily.content"), "Daily content did not load", 25);
             return;
         }
-        waitForElementVisible(TAB_TODAY_SELECTED, "Today is not the selected tab", 25);
+        waitForElementVisible(selectedTab("nav_graph_daily"), "Today is not the selected tab", 25);
         waitForFirstElementPresent(new String[]{id("tvDaysNumber"), id("tvModuleName")},
                 "Daily content did not load", 25);
     }
@@ -193,8 +228,24 @@ public final class AndroidEmailEnforcementPageObject extends AndroidCoachFlowPag
     }
 
     public void revisitDaily() {
+        // Program hints use another Android window and can intercept tab taps.
+        // Dismiss only their known text/OK, then restore the caller's UI scope.
+        HasSettings settings = driver instanceof HasSettings ? (HasSettings) driver : null;
+        Object multiWindows = settings == null ? null : settings.getSettings().get("enableMultiWindows");
+        try {
+            lib.RestoringTestAction.run(() -> {
+                new lib.ui.ProgramSwitchFeaturePageObject(driver).dismissProgramTooltipsIfPresent();
+                // The first hint's OK can open My programs. Close that modal
+                // through the existing native-Back helper before visiting tabs.
+                new AndroidProgramSelectorPageObject(driver).dismissSelectorIfOpen();
+            }, () -> { if (settings != null) settings.setSetting("enableMultiWindows", multiWindows); });
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new IllegalStateException("Cannot dismiss the unrelated program hint", failure);
+        }
         waitForElementAndClick(id("nav_graph_explore"), "Explore tab is absent", 10);
-        waitForElementVisible(release == null ? fixture.required("otherTab.content") : TAB_EXPLORE_SELECTED,
+        waitForElementVisible(release == null ? fixture.required("otherTab.content") : selectedTab("nav_graph_explore"),
                 "Explore did not open", 20);
         waitForElementAndClick(id("nav_graph_daily"), "Today tab is absent", 10);
         waitForDaily();
@@ -336,7 +387,7 @@ public final class AndroidEmailEnforcementPageObject extends AndroidCoachFlowPag
     }
 
     public void assertProfileEmail(String email) {
-        openProfile();
+        if (!isElementVisible(id("rvSettings"))) openProfile();
         assertAuthenticatedProfileForEmail(email);
         returnToMainScreenFromProfile();
         waitForDaily();

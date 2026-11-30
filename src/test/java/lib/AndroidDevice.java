@@ -66,11 +66,23 @@ public final class AndroidDevice {
         return selected;
     }
 
+    public static String adbForUiSettings(RemoteWebDriver driver, String... arguments) throws Exception {
+        return adbForSerial(uiSettingsSerial(driver), arguments);
+    }
+
     static String adbForSerial(String serial, String... arguments) throws Exception {
         return runAdb(Arrays.asList("-s", serial), arguments);
     }
 
+    static String adbForDiagnostics(String serial, String... arguments) throws Exception {
+        return runAdb(Arrays.asList("-s", serial), 10, arguments);
+    }
+
     private static String runAdb(List<String> target, String... arguments) throws Exception {
+        return runAdb(target, 90, arguments);
+    }
+
+    private static String runAdb(List<String> target, int timeoutSeconds, String... arguments) throws Exception {
         List<String> command = new ArrayList<String>();
         command.add(System.getenv("ADB") == null ? "adb" : System.getenv("ADB"));
         command.addAll(target);
@@ -78,7 +90,7 @@ public final class AndroidDevice {
         Path log = Files.createTempFile("coach-adb-", ".log");
         Process process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
         try {
-            Assert.assertTrue("adb operation timed out", process.waitFor(90, TimeUnit.SECONDS));
+            Assert.assertTrue("adb operation timed out", process.waitFor(timeoutSeconds, TimeUnit.SECONDS));
             String output = new String(Files.readAllBytes(log), StandardCharsets.UTF_8);
             Assert.assertEquals("adb operation failed: " + TestData.sanitizeSensitiveData(output), 0, process.exitValue());
             return output;

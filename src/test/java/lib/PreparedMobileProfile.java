@@ -5,7 +5,7 @@ import lib.ui.android.AndroidCoachFlowPageObject;
 import lib.ui.ios.iOSCoachFlowPageObject;
 import org.junit.Assert;
 
-/** Verifies the prepared test account without signing out or using an OTP. */
+/** Reuses a prepared session, or restores the configured account through ordinary login. */
 public final class PreparedMobileProfile {
     private PreparedMobileProfile() {}
 
@@ -16,6 +16,7 @@ public final class PreparedMobileProfile {
 
     public static void verifyFromToday(CoachFlowPageObject coach) {
         String email = TestData.existingProgressAccountEmail();
+        coach.ensureExistingProgressUserIsLoggedIn(email, TestData.existingProgressAccount().getOtp());
         coach.openToday();
         coach.openProfile();
         if (Platform.getInstance().isAndroid()) {

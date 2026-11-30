@@ -9,10 +9,12 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
-import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -71,12 +73,22 @@ public final class EmailTestMailbox {
         if (notBeforeMillis < 0) throw new IllegalArgumentException("Invalid mailbox action boundary");
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         Set<String> inspected = new HashSet<>(previousIds);
+        Set<String> timed = new HashSet<>();
+        List<Map<String, Object>> timing = new ArrayList<>();
         do {
             try {
                 for (Map<String, Object> row : messages()) {
                     String id = messageId(row);
                     if (inspected.contains(id)) continue;
-                    if (!receivedAfterAction(row, notBeforeMillis)) {
+                    boolean eligible = receivedAfterAction(row, notBeforeMillis);
+                    if (timed.add(id)) {
+                        Map<String, Object> observed = new LinkedHashMap<>();
+                        observed.put("timestampEligible", eligible);
+                        try { observed.put("createdAt", OffsetDateTime.parse(value(row, "createdAt")).toInstant().toString()); }
+                        catch (DateTimeParseException missingTimestamp) { observed.put("createdAt", "missing-or-invalid"); }
+                        timing.add(observed);
+                    }
+                    if (!eligible) {
                         inspected.add(id);
                         continue;
                     }
@@ -85,7 +97,10 @@ public final class EmailTestMailbox {
                         Map<String, Object> full = request("/messages/" + id, null, token);
                         code = findCode(value(full, "subject") + " " + value(full, "text"));
                     }
-                    if (code != null) return code;
+                    if (code != null) {
+                        attachTiming(previousIds.size(), notBeforeMillis, timing, true);
+                        return code;
+                    }
                     inspected.add(id);
                 }
             } catch (MailboxRateLimit rateLimit) {
@@ -94,6 +109,7 @@ public final class EmailTestMailbox {
             }
             Thread.sleep(3000);
         } while (System.nanoTime() < deadline);
+        attachTiming(previousIds.size(), notBeforeMillis, timing, false);
         throw new IllegalStateException("No new email containing an OTP reached the test mailbox");
     }
 
@@ -104,10 +120,26 @@ public final class EmailTestMailbox {
     private static boolean receivedAfterAction(Map<String, Object> row, long notBeforeMillis) {
         if (notBeforeMillis == 0) return true;
         try {
-            return Instant.parse(value(row, "createdAt")).toEpochMilli() >= notBeforeMillis;
+            String timestamp = value(row, "createdAt");
+            long created = OffsetDateTime.parse(timestamp).toInstant().toEpochMilli();
+            // Only unseen message IDs reach this check. RFC3339 permits whole
+            // seconds; do not compare that provider bucket with millisecond precision.
+            long boundary = timestamp.matches("(?i).*[t][0-9]{2}:[0-9]{2}:[0-9]{2}(?:z|[+-][0-9]{2}:[0-9]{2})")
+                    ? Math.floorDiv(notBeforeMillis, 1000) * 1000 : notBeforeMillis;
+            return created >= boundary;
         } catch (DateTimeParseException invalidTimestamp) {
             return false;
         }
+    }
+
+    private static void attachTiming(int previousCount, long boundary, List<Map<String, Object>> timing, boolean found) {
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        evidence.put("previousMessageCount", previousCount);
+        evidence.put("actionBoundaryMillis", boundary);
+        evidence.put("newMessageCount", timing.size());
+        evidence.put("newMessageTiming", timing);
+        evidence.put("otpFound", found);
+        io.qameta.allure.Allure.addAttachment("OTP delivery timing", "application/json", new Json().toJson(evidence), "json");
     }
 
     private static String messageId(Map<String, Object> row) {

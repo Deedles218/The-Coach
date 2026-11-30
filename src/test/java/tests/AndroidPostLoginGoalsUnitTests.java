@@ -19,6 +19,7 @@ public class AndroidPostLoginGoalsUnitTests {
         boolean selected;
         boolean fullWeb;
         boolean thirdNative;
+        boolean journey;
         boolean rejectClose;
         boolean secondaryFallback;
         Screen() { super(null); }
@@ -27,6 +28,7 @@ public class AndroidPostLoginGoalsUnitTests {
             if (locator.contains("WHAT DO YOU WANT TO")) return primary && !selected;
             if (locator.endsWith("/bContinue")) return secondaryAtStart && !selected;
             if (locator.contains("android.webkit.WebView")) return fullWeb;
+            if (locator.contains(lib.ui.android.AndroidProgramSelectionPageObject.FIRST_INTERSTITIAL)) return journey;
             return false;
         }
         @Override protected void selectGoal(String goal, boolean allowSecondaryFallback) {
@@ -91,6 +93,10 @@ public class AndroidPostLoginGoalsUnitTests {
     @Test public void fullWebQuestionnaireWithoutNativeGoalsIsNotConsumed() {
         Screen screen = new Screen(); screen.questions = false; screen.fullWeb = true; rejects(screen);
         Assert.assertTrue(screen.actions.isEmpty());
+    }
+    @Test public void aNewJourneyAfterLoginRequiresExplicitFixtureSetup() {
+        Screen screen = new Screen(); screen.journey = true; rejects(screen);
+        Assert.assertEquals(Arrays.asList("goals:Improve sex skills", "destination"), screen.actions);
     }
     @Test public void aStuckOfferCannotBeReportedAsToday() {
         Screen screen = new Screen(); screen.rejectClose = true;

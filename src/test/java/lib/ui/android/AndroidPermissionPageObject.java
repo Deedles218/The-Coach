@@ -13,22 +13,23 @@ public final class AndroidPermissionPageObject extends MainPageObject {
     private static final String P=Platform.getInstance().getAndroidAppPackage()+":id/";
     private static final String ALLOW="id:com.android.permissioncontroller:id/permission_allow_button";
     private static final String DENY="id:com.android.permissioncontroller:id/permission_deny_button";
+    private static final String GOOGLE_ALLOW="id:com.google.android.permissioncontroller:id/permission_allow_button";
     private static final String PROMPT="xpath://*[@resource-id='"+P+"tvHeader' and contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'notification')]";
     public AndroidPermissionPageObject(RemoteWebDriver driver) {super(driver);}
     public void completeFreshJourneyToPermission() {
-        waitForFirstElementPresent(new String[]{ALLOW,PROMPT,"id:"+P+"btnSignInAnonymous"},"Fresh install did not reach permission or Welcome",30);
-        if(isElementVisible(ALLOW)||isElementVisible(PROMPT)) return;
+        waitForFirstElementPresent(new String[]{ALLOW,GOOGLE_ALLOW,PROMPT,"id:"+P+"btnSignInAnonymous"},"Fresh install did not reach permission or Welcome",30);
+        if(isElementVisible(ALLOW)||isElementVisible(GOOGLE_ALLOW)||isElementVisible(PROMPT)) return;
         AndroidOnboardingPageObject onboarding=new AndroidOnboardingPageObject(driver);
-        onboarding.completeNewUserJourneyToPaywall(OnboardingGoal.BEAT_PREMATURE_EJACULATION);
+        onboarding.completeNewUserJourneyToPaywall(Platform.getInstance().getOnboardingGoal());
         for(int n=0;n<12;n++) {
-            if(isElementVisible(PROMPT)||isElementVisible(ALLOW))return;
+            if(isElementVisible(PROMPT)||isElementVisible(ALLOW)||isElementVisible(GOOGLE_ALLOW))return;
             if(isElementVisible("id:"+P+"btnClose")) {
                 waitForElementAndClick("id:"+P+"btnClose","Cannot close optional paywall before permission prompt",10);
                 waitForElementNotVisible("id:"+P+"btnClose","Paywall did not close before permission prompt",12);
             } else if(isElementVisible("id:"+P+"btnGotIt")) {
                 waitForElementAndClick("id:"+P+"btnGotIt","Cannot advance onboarding introduction",10);
             } else {
-                waitForFirstElementPresent(new String[]{PROMPT,ALLOW,"id:"+P+"btnClose","id:"+P+"btnGotIt"},"Onboarding did not reach notification authorization",20);
+                waitForFirstElementPresent(new String[]{PROMPT,ALLOW,GOOGLE_ALLOW,"id:"+P+"btnClose","id:"+P+"btnGotIt"},"Onboarding did not reach notification authorization",20);
             }
         }
         Assert.fail("Notification prompt was never reached");
@@ -36,12 +37,14 @@ public final class AndroidPermissionPageObject extends MainPageObject {
     public void allowAndVerifySystemPermission() throws Exception {
         Assert.assertFalse("Notification permission must initially be denied",notificationGranted());
         if(isElementVisible(PROMPT))waitForElementAndClick("id:"+P+"btnMain","Cannot allow in-app notification prompt",10);
-        waitForElementVisible(ALLOW,"Android notification dialog did not open",15);
-        waitForElementVisible(DENY,"Android notification deny control absent",10);
-        String message=waitForElementVisible("id:com.android.permissioncontroller:id/permission_message","System permission explanation absent",10).getText();
+        String allow = "id:" + waitForFirstElementPresent(new String[]{ALLOW,GOOGLE_ALLOW},
+                "Android notification dialog did not open",15).getAttribute("resource-id");
+        String deny = allow.replace("permission_allow_button", "permission_deny_button");
+        waitForElementVisible(deny,"Android notification deny control absent",10);
+        String message=waitForElementVisible(allow.replace("permission_allow_button", "permission_message"),"System permission explanation absent",10).getText();
         Assert.assertTrue("Wrong Android permission dialog",message.toLowerCase(java.util.Locale.ROOT).contains("notification"));
-        waitForElementAndClick(ALLOW,"Cannot grant Android notification permission",10);
-        waitForElementNotVisible(ALLOW,"System permission dialog did not close",10);
+        waitForElementAndClick(allow,"Cannot grant Android notification permission",10);
+        waitForElementNotVisible(allow,"System permission dialog did not close",10);
         Assert.assertTrue("OS did not persist POST_NOTIFICATIONS grant",notificationGranted());
     }
 
@@ -58,19 +61,22 @@ public final class AndroidPermissionPageObject extends MainPageObject {
         } catch (TimeoutException absent) {
             return;
         }
-        waitForElementAndClick(deny, "Cannot dismiss the Android notification permission dialog", 10);
+        org.openqa.selenium.WebElement action = waitForElementEnabled(deny,
+                "Cannot dismiss the Android notification permission dialog", 10);
+        driver.executeScript("mobile: clickGesture", java.util.Collections.singletonMap("elementId",
+                ((org.openqa.selenium.remote.RemoteWebElement) action).getId()));
         waitForElementNotVisible(message, "Android notification permission dialog did not close", 10);
     }
 
     public void finishOnboardingToToday() {
         waitForFirstElementPresent(new String[]{"id:"+P+"btnSignInAnonymous","id:"+P+"nav_graph_daily","id:"+P+"btnClose","id:"+P+"btnGotIt","id:"+P+"ivClose"},"App did not resume after the Android permission dialog",20);
         AndroidOnboardingPageObject onboarding=new AndroidOnboardingPageObject(driver);
-        if(isElementVisible("id:"+P+"btnSignInAnonymous")) onboarding.completeNewUserJourneyToPaywall(OnboardingGoal.BEAT_PREMATURE_EJACULATION);
-        onboarding.closePaywallsAndPopups();onboarding.waitForToday();
+        if(isElementVisible("id:"+P+"btnSignInAnonymous")) onboarding.completeNewUserJourneyToPaywall(Platform.getInstance().getOnboardingGoal());
+        onboarding.finishNewUserJourneyToToday();
         new AndroidDailyPlanPageObject(driver).openTodayTab();
     }
     public boolean notificationGranted() throws Exception {
-        return AndroidDevice.adb("shell","dumpsys","package",Platform.getInstance().getAndroidAppPackage())
+        return AndroidDevice.adbForUiSettings(driver,"shell","dumpsys","package",Platform.getInstance().getAndroidAppPackage())
                 .matches("(?s).*android\\.permission\\.POST_NOTIFICATIONS: granted=true.*");
     }
 }

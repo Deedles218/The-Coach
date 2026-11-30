@@ -14,6 +14,7 @@ import org.openqa.selenium.remote.RemoteWebDriver;
 import org.openqa.selenium.remote.RemoteWebElement;
 
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -31,11 +32,24 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
             + "tvAcive' and contains(translate(@text,'abcdefghijklmnopqrstuvwxyz','ABCDEFGHIJKLMNOPQRSTUVWXYZ'),'WHAT DO YOU WANT TO')]";
     private static final String QUESTIONNAIRE_WEBVIEW =
             "xpath://android.webkit.WebView[.//android.widget.TextView[starts-with(@text,'STEP ')] "
-                    + "or .//android.view.View[@resource-id='question']]";
+                    + "or .//*[@resource-id='question'] or .//*[starts-with(@resource-id,'answer-')] "
+                    + "or .//*[@text='SELECT YOUR AGE TO START'] "
+                    + "or (.//*[@text='HOW OLD ARE YOU?'] "
+                    + "and .//*[@text='Age: 18-29' or @content-desc='Age: 18-29'])]";
     private static final String PAYWALL_ROOT = "id:" + ID_PREFIX + "clPaywallContainer";
     private static final String PAYWALL_CLOSE = "id:" + ID_PREFIX + "btnClose";
     private static final String TODAY_TAB = "id:" + ID_PREFIX + "nav_graph_daily";
+    private static final String JOURNEY_SELECTION = "xpath://*[@text="
+            + org.openqa.selenium.support.ui.Quotes.escape(AndroidProgramSelectionPageObject.FIRST_INTERSTITIAL) + "]";
     private static final String WORKBOOK_UPSELL = "id:" + ID_PREFIX + "tvEworkbook";
+    private static final By QUESTIONNAIRE_DESTINATION = By.xpath(
+            "//*[@resource-id='" + ID_PREFIX + "clPaywallContainer'"
+                    + " or @resource-id='" + ID_PREFIX + "tvEworkbook'"
+                    + " or @resource-id='" + ID_PREFIX + "tvHeader'"
+                    + " or @resource-id='" + ID_PREFIX + "nav_graph_daily'"
+                    + " or (@text=" + org.openqa.selenium.support.ui.Quotes.escape(
+                            AndroidProgramSelectionPageObject.FIRST_INTERSTITIAL)
+                    + " and not(@displayed='false'))]");
     private static final String IMMERSIVE_HINT_TITLE = "id:com.android.systemui:id/immersive_cling_title";
     private static final String IMMERSIVE_HINT_CONFIRM = "id:com.android.systemui:id/ok";
     private static final By OPTIONAL_TRANSIENT_CLOSE = By.xpath(
@@ -67,6 +81,9 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
                     + "count(android.widget.TextView)=1 and count(android.view.View)=1]"
                     + "/android.widget.TextView[string-length(normalize-space(@text)) > 0])[1]"
     );
+    private static final By RELEASE_AGE_ANSWER = By.xpath(
+            "//android.webkit.WebView[.//*[@text='SELECT YOUR AGE TO START' or @text='HOW OLD ARE YOU?']]"
+                    + "//*[@enabled='true' and (@text='Age: 18-29' or @content-desc='Age: 18-29')]");
     private static final By FIRST_RELEASE_MULTI_CHOICE = By.xpath(
             "(//android.webkit.WebView//*[@enabled='true' and ("
                     + "starts-with(@text,'Experimenting with my ') or starts-with(@content-desc,'Experimenting with my ') "
@@ -94,12 +111,15 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
 
     /** Samsung may show POST_NOTIFICATIONS before Welcome despite autoGrantPermissions. */
     protected boolean dismissOptionalNotificationPermissionIfPresent() {
-        WebElement deny = firstDisplayedEnabled(By.id(
-                "com.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button"));
-        if (deny == null) deny = firstDisplayedEnabled(By.id(
-                "com.android.permissioncontroller:id/permission_deny_button"));
+        WebElement deny = null;
+        String controller = null;
+        for (String candidate : new String[]{"com.android.permissioncontroller:id/", "com.google.android.permissioncontroller:id/"}) {
+            deny = firstDisplayedEnabled(By.id(candidate + "permission_deny_and_dont_ask_again_button"));
+            if (deny == null) deny = firstDisplayedEnabled(By.id(candidate + "permission_deny_button"));
+            if (deny != null) { controller = candidate; break; }
+        }
         if (deny == null) return false;
-        WebElement message = firstDisplayedEnabled(By.id("com.android.permissioncontroller:id/permission_message"));
+        WebElement message = firstDisplayedEnabled(By.id(controller + "permission_message"));
         Assert.assertTrue("Unexpected Android permission prompt before Welcome",
                 message != null && message.getText().toLowerCase(Locale.ROOT).contains("notification"));
         clickAndWaitForStateChange(deny, 8);
@@ -127,6 +147,90 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
         completeQuestionnaire();
     }
 
+    @Override
+    public int completeNewUserJourney(OnboardingGoal goal) {
+        completeNewUserJourneyToPaywall(goal);
+        return finishNewUserJourneyToToday();
+    }
+
+    /** Continuation belongs to a new-user/setup flow, never to ordinary returning-user login. */
+    public int finishNewUserJourneyToToday() {
+        return finishNewUserJourneyToToday(Collections.emptyList(), false);
+    }
+
+    public int finishNewUserJourneyToToday(List<String> secondary, boolean keepProgramTutorial) {
+        return finishNewUserJourneyToToday(secondary, keepProgramTutorial, true);
+    }
+
+    /** Anonymous scenarios must never silently turn into linked-email fixtures. */
+    public int finishAnonymousNewUserJourneyToToday(List<String> secondary, boolean keepProgramTutorial) {
+        return finishNewUserJourneyToToday(secondary, keepProgramTutorial, false);
+    }
+
+    private int finishNewUserJourneyToToday(List<String> secondary, boolean keepProgramTutorial,
+                                             boolean allowEmailRegistration) {
+        int closed = closePaywallsAndPopupsUntil(() -> isJourneySelectionVisible()
+                || isElementVisible(TODAY_TAB) || isRequiredEmailVisible());
+        if (isJourneySelectionVisible()) {
+            AndroidProgramSelectionPageObject selection = new AndroidProgramSelectionPageObject(driver);
+            String main = selection.showMyJourney();
+            selection.acceptRecommendation(main);
+            if (secondary.isEmpty()) selection.skipAdditionalPrograms(main);
+            else {
+                selection.selectOnly(secondary);
+                selection.openSummary();
+            }
+            if (keepProgramTutorial) selection.startDailyPlanKeepingTutorial(main, allowEmailRegistration);
+            else selection.startDailyPlan(main, allowEmailRegistration);
+        } else if (isRequiredEmailVisible()) {
+            Assert.assertTrue("Anonymous fixture reached mandatory email; prepare an eligible anonymous cohort",
+                    allowEmailRegistration);
+            confirmNewUserEmail();
+        }
+        waitForToday();
+        return closed;
+    }
+
+    protected void confirmNewUserEmail() {
+        new AndroidNewUserEmailPageObject(driver).confirmNewMailbox();
+    }
+
+    public boolean isJourneySelectionVisible() {
+        return isElementVisible(JOURNEY_SELECTION);
+    }
+
+    public boolean isWorkbookUpsellVisible() {
+        return isElementVisible(WORKBOOK_UPSELL);
+    }
+
+    /** Explicit linked-account setup: preserve identity rather than registering a replacement email. */
+    public void finishLinkedFixtureJourneyToToday(List<String> secondary) {
+        finishLinkedFixtureJourneyToToday(secondary, false);
+    }
+
+    public void finishLinkedFixtureJourneyToToday(List<String> secondary, boolean keepProgramTutorial) {
+        closePaywallsAndPopupsUntil(() -> isJourneySelectionVisible()
+                || isRequiredEmailVisible() || isElementVisible(TODAY_TAB));
+        if (isJourneySelectionVisible()) {
+            AndroidProgramSelectionPageObject selection = new AndroidProgramSelectionPageObject(driver);
+            String main = selection.showMyJourney();
+            selection.acceptRecommendation(main);
+            if (secondary.isEmpty()) selection.skipAdditionalPrograms(main);
+            else {
+                selection.selectOnly(secondary);
+                selection.openSummary();
+            }
+            if (keepProgramTutorial) selection.startDailyPlanKeepingTutorial(main, false);
+            else selection.startDailyPlan(main, false);
+        }
+        Assert.assertFalse("Linked fixture unexpectedly returned to mandatory email", isRequiredEmailVisible());
+        waitForToday();
+    }
+
+    public boolean isRequiredEmailVisible() {
+        return isElementVisible("xpath://*[@text=" + xpathLiteral(AndroidEmailEnforcementPageObject.FORM_TITLE) + "]");
+    }
+
     /** Android returning-user login includes these two native goal questions, not the runtime questionnaire. */
     @Step("Answer the two expected Android post-login goal questions")
     public void completePostLoginGoalQuestions(String goal) {
@@ -150,9 +254,10 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
     }
 
     private void rejectUnexpectedLoginQuestionnaire() {
-        if (isElementPresent(QUESTION_NUMBER) || isElementPresent(QUESTIONNAIRE_WEBVIEW)) {
+        if (isElementPresent(QUESTION_NUMBER) || isElementPresent(QUESTIONNAIRE_WEBVIEW)
+                || isElementPresent(JOURNEY_SELECTION)) {
             throw new PostAuthQuestionnaireException(
-                    "Unexpected Android questionnaire after the two post-login goals; "
+                    "Unexpected Android questionnaire or journey selection after the two post-login goals; "
                             + "ordinary login must not complete full onboarding");
         }
     }
@@ -160,6 +265,10 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
     /** Full mutating fixture preparation only; ordinary login uses the bounded goal handler above. */
     @Step("Prepare the explicitly approved Android post-auth questionnaire fixture")
     public void completePostAuthQuestionnaire() {
+        completePostAuthQuestionnaire(false);
+    }
+
+    public void completePostAuthQuestionnaire(boolean keepProgramTutorial) {
         Platform.getInstance().validateAndroidPostAuthFixturePreparation();
         if (isElementPresent(QUESTION_NUMBER)) {
             if (isElementPresent(PRIMARY_GOAL_TITLE)) {
@@ -174,15 +283,15 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
                 waitForPostQuestionnaireDestination();
             }
         }
-        closePaywallsAndPopups();
-        waitForToday();
+        finishLinkedFixtureJourneyToToday(Collections.emptyList(), keepProgramTutorial);
     }
 
     protected void waitForPostQuestionnaireDestination() {
         // System dialogs can own the accessibility window before the app's destination is visible.
         waitForFirstElementPresent(new String[]{PAYWALL_ROOT, WORKBOOK_UPSELL,
-                        "id:" + ID_PREFIX + "tvHeader", TODAY_TAB, IMMERSIVE_HINT_TITLE,
-                        "id:com.android.permissioncontroller:id/permission_deny_button", QUESTIONNAIRE_WEBVIEW},
+                        "id:" + ID_PREFIX + "tvHeader", TODAY_TAB, JOURNEY_SELECTION, IMMERSIVE_HINT_TITLE,
+                        "id:com.android.permissioncontroller:id/permission_deny_button",
+                        "id:com.google.android.permissioncontroller:id/permission_deny_button", QUESTIONNAIRE_WEBVIEW},
                 "Android did not restore a post-questionnaire destination after relaunch", 30);
     }
 
@@ -236,17 +345,19 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
                 "Cannot continue from Android additional-goals screen",
                 15
         );
-        waitForFirstElementPresent(
-                new String[]{QUESTION_NUMBER, QUESTIONNAIRE_WEBVIEW, PAYWALL_ROOT, WORKBOOK_UPSELL, "id:" + ID_PREFIX + "tvHeader", TODAY_TAB},
-                "Android questionnaire did not start after goal selection",
-                30
-        );
+        createWait(30).withMessage("Android questionnaire did not start after goal selection").until(ignored -> {
+            if (dismissImmersiveHintIfPresent()) return false;
+            return questionnaireDestinationIsVisible() || isElementPresent(QUESTION_NUMBER)
+                    || isElementPresent(QUESTIONNAIRE_WEBVIEW);
+        });
     }
 
     @Override
     @Step("Complete Android runtime questionnaire")
     public void completeQuestionnaire() {
-        completeQuestionnaire(false, null);
+        String reader = System.getProperty("coach.android.questionnaireReader",
+                System.getProperty("coach.emailRelease.questionnaireReader", "")).trim();
+        completeQuestionnaire(true, reader.isEmpty() ? null : Paths.get(reader).toAbsolutePath());
     }
 
     public void completeReleaseQuestionnaire(Path textReader) {
@@ -278,7 +389,7 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
             }
             WebElement action = firstDisplayedEnabled(SEMANTIC_QUESTIONNAIRE_ACTION);
             if (action == null) {
-                action = firstDisplayedEnabled(QUESTIONNAIRE_ANSWER);
+                action = firstQuestionnaireAnswer();
             }
             if (action == null) {
                 waitForQuestionnaireActionOrDestination(reader == null ? 20 : 3);
@@ -287,21 +398,21 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
                 }
                 action = firstDisplayedEnabled(SEMANTIC_QUESTIONNAIRE_ACTION);
                 if (action == null) {
-                    action = firstDisplayedEnabled(QUESTIONNAIRE_ANSWER);
+                    action = firstQuestionnaireAnswer();
                 }
             }
             if (action == null && reader != null && isElementVisible("xpath://android.webkit.WebView")) {
                 String before = safePageSource();
                 if (reader.tapQuestionnaireAction()) {
-                    waitForSourceToChange(before, 6);
+                    waitForQuestionnaireProgress(before, reader, 6);
                     continue;
                 }
                 waitForQuestionnaireActionOrDestination(14);
                 if (questionnaireDestinationIsVisible()) return;
                 action = firstDisplayedEnabled(SEMANTIC_QUESTIONNAIRE_ACTION);
-                if (action == null) action = firstDisplayedEnabled(QUESTIONNAIRE_ANSWER);
+                if (action == null) action = firstQuestionnaireAnswer();
                 if (action == null && reader.tapQuestionnaireAction()) {
-                    waitForSourceToChange(before, 6);
+                    waitForQuestionnaireProgress(before, reader, 6);
                     continue;
                 }
             }
@@ -310,7 +421,18 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
                             + ". No semantic action or selectable answer is exposed.",
                     action
             );
-            clickAndWaitForStateChange(action, 8);
+            // Some release WebView buttons expose a clickable accessibility node
+            // but ignore UiAutomator's element click. Use the same touch gesture
+            // as the reviewed multi-choice/reader paths and keep the explicit wait.
+            String before = safePageSource();
+            if (reader != null) reader.rememberQuestion();
+            try {
+                driver.executeScript("mobile: clickGesture",
+                        Collections.singletonMap("elementId", ((RemoteWebElement) action).getId()));
+            } catch (StaleElementReferenceException rerendered) {
+                continue; // Reacquire the current action; the screenshot read can span a render.
+            }
+            waitForQuestionnaireProgress(before, reader, 8);
         }
 
         Assert.fail(
@@ -320,7 +442,14 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
     }
 
     private boolean questionnaireDestinationIsVisible() {
-        return isElementPresent(PAYWALL_ROOT) || isElementPresent(WORKBOOK_UPSELL) || isElementPresent("id:" + ID_PREFIX + "tvHeader") || isElementPresent(TODAY_TAB);
+        // Evaluate the same destinations in one hierarchy snapshot rather than
+        // issuing five separate native searches on every questionnaire poll.
+        return !driver.findElements(QUESTIONNAIRE_DESTINATION).isEmpty();
+    }
+
+    private WebElement firstQuestionnaireAnswer() {
+        WebElement age = firstDisplayedEnabled(RELEASE_AGE_ANSWER);
+        return age == null ? firstDisplayedEnabled(QUESTIONNAIRE_ANSWER) : age;
     }
 
     private void waitForQuestionnaireActionOrDestination(long timeoutInSeconds) {
@@ -328,7 +457,7 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
             createWait(timeoutInSeconds).until(webDriver ->
                     questionnaireDestinationIsVisible()
                             || firstDisplayedEnabled(SEMANTIC_QUESTIONNAIRE_ACTION) != null
-                            || firstDisplayedEnabled(QUESTIONNAIRE_ANSWER) != null
+                            || firstQuestionnaireAnswer() != null
             );
         } catch (Exception ignored) {
             // The assertion in completeQuestionnaire reports the blocked state
@@ -340,7 +469,11 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
     @Override
     @Step("Close Android onboarding paywalls and optional popups")
     public int closePaywallsAndPopups() {
-        return closePaywallsAndPopupsUntil(() -> false);
+        return closePaywallsAndPopupsUntil(() -> !isElementPresent(PAYWALL_ROOT)
+                && !isElementPresent(WORKBOOK_UPSELL)
+                && (isElementVisible(START_BUTTON) || isElementVisible("id:" + ID_PREFIX + "rvSettings")
+                || isElementVisible("id:" + ID_PREFIX + "edtEmail")
+                || isElementVisible("id:" + ID_PREFIX + "smsVerifyView")));
     }
 
     @Override
@@ -369,6 +502,10 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
         for (int attempt = 0; attempt < MAX_TRANSIENT_SCREENS; attempt++) {
             if (destinationVisible.getAsBoolean()) return paywallsClosed;
             if (dismissImmersiveHintIfPresent()) continue;
+            if (isElementPresent("id:" + ID_PREFIX + "containerMain")) {
+                new AndroidMyProgramsPageObject(driver).closeProgramSelector();
+                continue;
+            }
             WebElement paywallClose = firstDisplayedEnabled(By.id(ID_PREFIX + "btnClose"));
             boolean paywallVisible = isElementPresent(PAYWALL_ROOT) || paywallClose != null;
             if (paywallVisible) {
@@ -377,6 +514,12 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
                         "Android paywall is displayed without a semantic btnClose control",
                         paywallClose
                 );
+                // The app wires Close only after its product data has loaded.
+                // Functional setup needs a ready offer, while missing billing remains an explicit failure.
+                if (workbook) new AndroidCoachFlowPageObject(driver).assertPdfGuideUpsellIsDisplayed();
+                else if (isElementPresent(PAYWALL_ROOT)) new AndroidSubscriptionPageObject(driver).assertPaywallIsDisplayed();
+                paywallClose = firstDisplayedEnabled(By.id(ID_PREFIX + "btnClose"));
+                Assert.assertNotNull("Loaded offer has no usable Close", paywallClose);
                 String before = safePageSource();
                 try {
                     driver.executeScript("mobile: clickGesture",
@@ -462,6 +605,18 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
             createWait(timeoutInSeconds).until(webDriver -> !previousSource.equals(safePageSource()));
         } catch (Exception ignored) {
             // The assertion after the wait distinguishes a genuine stuck close.
+        }
+    }
+
+    private void waitForQuestionnaireProgress(String previousSource,
+                                              AndroidQuestionnaireTextReader reader, long timeoutInSeconds) {
+        try {
+            createWait(timeoutInSeconds).until(d -> questionnaireDestinationIsVisible()
+                    || !previousSource.equals(safePageSource())
+                    || (reader != null && reader.hasQuestionChanged()));
+        } catch (Exception ignored) {
+            // Retain the bounded outer loop for selected answers and transient OCR failures.
+            // Its final assertion reports a questionnaire that genuinely cannot advance.
         }
     }
 
