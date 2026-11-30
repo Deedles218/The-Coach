@@ -46,16 +46,23 @@ public class StoreKitPurchaseTests extends CoreTestCase {
     @Test
     @Features(value = {@Feature(value = "Paywall"), @Feature(value = "Restore Purchases")})
     @Issue("COA-872")
-    @DisplayName("COA-872 Restore Purchases returns a StoreKit result")
-    @Description("Opens the current subscription paywall in StoreKit sandbox and verifies that Restore Purchases either restores access or shows an explicit sandbox result such as an expired subscription.")
+    @DisplayName("COA-872 Restore of an active StoreKit subscription opens the paid lesson")
     @Step("Start test testRestorePurchasesInStoreKitSandbox")
     @Severity(value = SeverityLevel.BLOCKER)
-    public void testRestorePurchasesInStoreKitSandbox() {
+    public void testRestorePurchasesInStoreKitSandbox() throws Exception {
         requireIOSPlatform();
-
         requireStoreKitSandboxAndPurchaseApproval();
-        SubscriptionPageObject subscription = openConfiguredPaywall();
-        subscription.restorePurchases();
+        RestorePurchasesScenario.verify(driver, this::openConfiguredPaywall, RestorePurchasesScenario.History.ACTIVE);
+    }
+
+    @Test
+    @Features({@Feature("Paywall"), @Feature("Restore Purchases")})
+    @Issue("COA-872")
+    @DisplayName("COA-872 Expired StoreKit subscription shows the expiry message and blocks the paid lesson")
+    public void testExpiredRestoreBlocksPaidLesson() throws Exception {
+        requireIOSPlatform();
+        requireStoreKitSandboxAndPurchaseApproval();
+        RestorePurchasesScenario.verify(driver, this::openConfiguredPaywall, RestorePurchasesScenario.History.EXPIRED);
     }
 
     private SubscriptionPageObject openConfiguredPaywall() {
