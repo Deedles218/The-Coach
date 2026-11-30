@@ -1,7 +1,10 @@
 package lib.ui.android;
 
+import org.openqa.selenium.By;
 import org.openqa.selenium.Dimension;
 import org.openqa.selenium.OutputType;
+import org.openqa.selenium.Rectangle;
+import org.openqa.selenium.WebElement;
 import org.openqa.selenium.remote.RemoteWebDriver;
 import org.openqa.selenium.json.Json;
 
@@ -18,6 +21,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.function.Supplier;
 
 /** Fallback for a release questionnaire with rendered text missing from WebView accessibility. */
 final class AndroidQuestionnaireTextReader {
@@ -25,16 +29,36 @@ final class AndroidQuestionnaireTextReader {
             "(?i)subscription|restore purchases|try for free|start free trial|annual plan|monthly plan|subscribe|[$€£]");
     private final RemoteWebDriver driver;
     private final Path executable;
+    private final Supplier<List<Map<String, Object>>> textSource;
+    private String previousQuestion;
 
     AndroidQuestionnaireTextReader(RemoteWebDriver driver, Path executable) {
+        this(driver, executable, null);
+    }
+
+    AndroidQuestionnaireTextReader(RemoteWebDriver driver, Path executable,
+                                   Supplier<List<Map<String, Object>>> textSource) {
         this.driver = driver;
         this.executable = executable;
+        this.textSource = textSource;
+    }
+
+    void rememberQuestion() { previousQuestion = questionText(read()); }
+
+    boolean hasQuestionChanged() {
+        String current = questionText(read());
+        return previousQuestion != null && !current.isEmpty() && !previousQuestion.equals(current);
+    }
+
+    private static String questionText(List<Map<String, Object>> lines) {
+        return lines.stream().map(AndroidQuestionnaireTextReader::label)
+                .collect(Collectors.joining(" ")).replaceAll("\\s+", " ").trim();
     }
 
     boolean tapQuestionnaireAction() {
         List<Map<String, Object>> lines = read();
-        String question = lines.stream().map(AndroidQuestionnaireTextReader::label)
-                .collect(Collectors.joining(" "));
+        String question = questionText(lines);
+        previousQuestion = question;
         if (PURCHASE_COPY.matcher(question).find()) return false;
 
         Map<String, Object> action = null;
@@ -100,8 +124,21 @@ final class AndroidQuestionnaireTextReader {
         return ((Number) line.get(axis)).doubleValue();
     }
 
+    private static List<Map<String, Object>> questionnaireLines(List<Map<String, Object>> lines,
+                                                               Rectangle bounds, Dimension viewport) {
+        // OCR also sees system bars: a battery icon can be read as currency and
+        // clock changes must not count as questionnaire progress.
+        return lines.stream().filter(line -> {
+            double x = coordinate(line, "x") * viewport.width;
+            double y = coordinate(line, "y") * viewport.height;
+            return x >= bounds.x && x < bounds.x + bounds.width
+                    && y >= bounds.y && y < bounds.y + bounds.height;
+        }).collect(Collectors.toList());
+    }
+
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> read() {
+        if (textSource != null) return textSource.get();
         Path screenshot = null;
         Path output = null;
         Process process = null;
@@ -114,7 +151,12 @@ final class AndroidQuestionnaireTextReader {
             if (!process.waitFor(10, TimeUnit.SECONDS) || process.exitValue() != 0) {
                 throw new IllegalStateException("Questionnaire text reader did not finish successfully");
             }
-            return new Json().toType(new String(Files.readAllBytes(output), StandardCharsets.UTF_8), List.class);
+            Rectangle bounds = driver.findElements(By.className("android.webkit.WebView")).stream()
+                    .filter(WebElement::isDisplayed).map(WebElement::getRect).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("The questionnaire WebView is no longer visible"));
+            List<Map<String, Object>> lines = new Json().toType(
+                    new String(Files.readAllBytes(output), StandardCharsets.UTF_8), List.class);
+            return questionnaireLines(lines, bounds, driver.manage().window().getSize());
         } catch (IOException error) {
             throw new IllegalStateException("Could not read the questionnaire screenshot", error);
         } catch (InterruptedException error) {

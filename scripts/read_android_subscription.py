@@ -3,16 +3,17 @@
 import argparse
 import json
 import urllib.request
-from read_android_module_content import session, HOST, NoRedirect
+from read_android_module_content import session, HOST, NoRedirect, installed_build, gender_header
 
 
 def read(serial, expected_uid=None):
     uid, token = session(serial, allow_anonymous=True)
     if expected_uid is not None and uid != expected_uid:
         raise RuntimeError('Billing identity changed')
+    build = installed_build(serial)
     request = urllib.request.Request(HOST + '/api/v1/user/', headers={
-        'Authorization': 'FirebaseToken ' + token, 'AppVersion': '1.40.21',
-        'BuildVersion': '339', 'X-Gender': 'male', 'Language': 'en', 'Cache-Control': 'no-cache'})
+        'Authorization': 'FirebaseToken ' + token, 'AppVersion': build['version'],
+        'BuildVersion': build['build'], 'X-Gender': gender_header('com.vamapps.thecoach'), 'Language': 'en', 'Cache-Control': 'no-cache'})
     with urllib.request.build_opener(NoRedirect()).open(request, timeout=12) as response:
         user = json.load(response)['userdata']
     active = user.get('subscription', {}).get('active')

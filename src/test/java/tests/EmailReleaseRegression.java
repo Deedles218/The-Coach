@@ -37,6 +37,10 @@ public abstract class EmailReleaseRegression extends CoreTestCase {
     protected abstract void returnToWelcomeForLogin() throws Exception;
     protected abstract int defaultFirstRequestLaunch();
 
+    protected boolean allowE3Preparation() {
+        return Boolean.getBoolean("coach.emailRelease.allowE3Preparation");
+    }
+
     protected void coldLaunch() { closeAndReopenCoachApplication(); }
 
     protected final String testLanguage() {
@@ -200,20 +204,34 @@ public abstract class EmailReleaseRegression extends CoreTestCase {
         screen().assertProfileEmail(mailbox.address());
     }
 
-    private Stage prepareMandatory(String testLanguage) throws Exception {
+    protected Stage prepareMandatoryStage() throws Exception {
         startNewUserOnboarding();
-        Stage stage = Stage.N;
-        if (Boolean.getBoolean("coach.emailRelease.allowE3Preparation") && screen().isDailyVisible()) {
+        if (allowE3Preparation() && screen().isDailyVisible()) {
             Allure.addAttachment("Starting condition", "Daily opened after onboarding; preparing E3 through cold launches.");
-            reachFirstRequest();
-            screen().assertStage(Stage.E1);
-            screen().dismiss(Stage.E1, "later");
-            reopen();
-            screen().assertStage(Stage.E2);
-            screen().dismiss(Stage.E2, "later");
-            reopen();
-            stage = Stage.E3;
+            prepareProgressiveMandatory();
+            return Stage.E3;
         }
+        return Stage.N;
+    }
+
+    protected void prepareProgressiveMandatory() {
+        String action = System.getProperty("coach.emailRelease.preparationDismissal", "later").trim();
+        Assert.assertTrue("Use cross or later to prepare the mandatory email fixture",
+                "cross".equals(action) || "later".equals(action));
+        prepareFirstOptionalRequest();
+        screen().assertStage(Stage.E1);
+        screen().dismiss(Stage.E1, action);
+        reopen();
+        screen().assertStage(Stage.E2);
+        screen().dismiss(Stage.E2, action);
+        reopen();
+    }
+
+    /** Data preparation may locate an eligible request; upgrade timing uses reachFirstRequest directly. */
+    protected void prepareFirstOptionalRequest() { reachFirstRequest(); }
+
+    private Stage prepareMandatory(String testLanguage) throws Exception {
+        Stage stage = prepareMandatoryStage();
         screen().assertStage(stage);
         if (!"en".equals(testLanguage)) {
             switchLanguage(testLanguage);

@@ -15,27 +15,47 @@ public class AndroidTestModelTests extends AndroidTestCase {
         coach.typeLoginEmail(TestData.validEmailWithoutProgress());
         coach.assertLoginContinueButtonIsEnabled();coach.returnFromLoginFlowToStartScreen();
     }
-    private AndroidCoachFlowPageObject anonymousConnect() {
+    private AndroidEmailEnforcementPageObject anonymousConnect() {
         Assert.assertTrue("Anonymous CONNECT scenarios require a fresh Android installation",Platform.getInstance().isFreshAndroidInstallConfigured());
         AndroidOnboardingPageObject onboarding=new AndroidOnboardingPageObject(driver);
         onboarding.completeNewUserJourneyToPaywall(OnboardingGoal.BEAT_PREMATURE_EJACULATION);
-        onboarding.closePaywallsAndPopups();onboarding.waitForToday();
-        AndroidCoachFlowPageObject coach=new AndroidCoachFlowPageObject(driver);
+        onboarding.closePaywallsAndPopupsUntil(() -> onboarding.isJourneySelectionVisible()
+                || onboarding.isRequiredEmailVisible() || onboarding.isElementVisible("id:"
+                + Platform.getInstance().getAndroidAppPackage() + ":id/nav_graph_daily"));
+        if (onboarding.isJourneySelectionVisible()) {
+            AndroidProgramSelectionPageObject selection = new AndroidProgramSelectionPageObject(driver);
+            String main = selection.showMyJourney();
+            selection.acceptRecommendation(main);
+            selection.selectOnly(java.util.Collections.emptyList());
+            selection.openSummary();
+            selection.beginDailyPlan();
+        }
+        AndroidEmailEnforcementPageObject coach=AndroidEmailEnforcementPageObject.forRelease(driver,"en");
+        if (onboarding.isRequiredEmailVisible()) {
+            coach.assertStage(EmailEnforcementFixture.Stage.N);
+            coach.assertEmptyEmail();
+            return coach;
+        }
+        onboarding.waitForToday();
         coach.openToday();coach.openProfile();
         coach.waitForElementVisible("id:" + Platform.getInstance().getAndroidAppPackage() + ":id/btnConnect",
                 "Expected a new anonymous profile",15);
         coach.openLoginFlow();return coach;
     }
     @Test @Issue("COA-7949") public void testAnonymousConnectAuthorizesExistingAccount() throws Exception {
-        AndroidCoachFlowPageObject coach=anonymousConnect();
+        AndroidEmailEnforcementPageObject coach=anonymousConnect();
         TestData.TestAccount account=TestData.existingProgressAccount();
-        coach.typeLoginEmail(account.getEmail());coach.assertLoginContinueButtonIsEnabled();coach.submitLoginEmail();
-        coach.assertOtpScreenIsDisplayedForEmail(account.getEmail());coach.typeSecurityCode(account.getOtp());
-        coach.closeOtpConfirmationIfPresent();coach.assertAuthorizedDashboardIsDisplayed();
-        Assert.assertEquals("CONNECT authorized a different identity",System.getenv("COACH_EXPECTED_ACCOUNT_UID"),AndroidModuleEvidence.currentUid());
+        coach.typeLoginEmail(account.getEmail());coach.assertLoginContinueButtonIsEnabled();
+        long boundary=AndroidModuleEvidence.authenticationBoundary(driver);coach.submit();
+        coach.assertExistingAccount(account.getEmail());coach.submit();
+        coach.assertSingleOtp(account.getEmail());coach.typeSecurityCode(account.getOtp());
+        coach.closeOtpConfirmationIfPresent();coach.assertProfileEmail(account.getEmail());
+        coach.assertAuthorizedDashboardIsDisplayed();
+        Assert.assertEquals("CONNECT authorized a different identity",System.getenv("COACH_EXPECTED_ACCOUNT_UID"),
+                AndroidModuleEvidence.currentUidAfterAuthentication(driver,boundary));
     }
     @Test @Issue("COA-7950") public void testAnonymousConnectRejectsInvalidEmailWithoutNavigation() {
-        AndroidCoachFlowPageObject coach=anonymousConnect();
+        AndroidEmailEnforcementPageObject coach=anonymousConnect();
         coach.typeLoginEmail(TestData.invalidEmail());coach.assertLoginContinueButtonIsDisabled();
         coach.assertDisabledLoginContinueIsNoOp();
         coach.waitForElementVisible("id:" + Platform.getInstance().getAndroidAppPackage() + ":id/edtEmail",

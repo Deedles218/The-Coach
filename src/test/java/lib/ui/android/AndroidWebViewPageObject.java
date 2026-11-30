@@ -12,6 +12,7 @@ import java.net.URI;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** Read the rendered document of this application's WebView, then return to native UI. */
 public final class AndroidWebViewPageObject extends MainPageObject {
@@ -60,16 +61,42 @@ public final class AndroidWebViewPageObject extends MainPageObject {
         return null;
     }
     public void assertLoaded(String expectedUrl,String expectedText) {
-        Assert.assertTrue("A reviewed HTTPS WebView destination is required",sameDestination(expectedUrl,expectedUrl));
         Assert.assertTrue("Reviewed WebView text is required",expectedText!=null&&!expectedText.trim().isEmpty());
+        withAttachedDocument(expectedUrl, () -> {
+            createWait(35).withMessage("The configured WebView document did not load: "+expectedUrl).until(d -> {
+                return Boolean.TRUE.equals(((JavascriptExecutor)driver).executeScript(
+                        "return !!document.body && document.body.innerText.replace(/\\s+/g,' ').includes(arguments[0]);",
+                        expectedText.trim().replaceAll("\\s+"," ")));
+            });
+            URI url=URI.create(driver.getCurrentUrl());
+            Allure.addAttachment("Verified WebView document",url.getScheme()+"://"+url.getHost()+url.getPath()+"\n"+driver.getTitle());
+            return null;
+        });
+    }
+    /** Keep interactions inside the reviewed visible document and always restore native context. */
+    public <T> T withAttachedDocument(String expectedUrl, Supplier<T> action) {
+        Assert.assertTrue("A reviewed HTTPS WebView destination is required",sameDestination(expectedUrl,expectedUrl));
         Assert.assertTrue("Android WebView verification requires AndroidDriver",driver instanceof AndroidDriver);
         AndroidDriver android=(AndroidDriver)driver;
         String original=android.getContext();
-        String[] page=createWait(35).withMessage("The application's attached WebView page is absent: "+expectedUrl)
-                .until(d -> attachedPage(((JavascriptExecutor)driver).executeScript("mobile: getContexts",Collections.emptyMap()),
-                        Platform.getInstance().getAndroidAppPackage(),expectedUrl));
+        final Object[] lastContexts = {null};
+        final String[] page;
         try {
-            android.context(page[0]);
+            page=createWait(35).withMessage("The application's attached WebView page is absent: "+expectedUrl)
+                    .until(d -> {
+                        lastContexts[0]=((JavascriptExecutor)driver).executeScript("mobile: getContexts",Collections.emptyMap());
+                        return attachedPage(lastContexts[0],Platform.getInstance().getAndroidAppPackage(),expectedUrl);
+                    });
+        } catch (RuntimeException unavailable) {
+            Allure.addAttachment("Own application WebView lookup",ownContextSummary(lastContexts[0],Platform.getInstance().getAndroidAppPackage()));
+            throw unavailable;
+        }
+        try {
+            createWait(15).ignoring(io.appium.java_client.NoSuchContextException.class)
+                    .withMessage("The reviewed WebView context is not ready").until(d -> {
+                        android.context(page[0]);
+                        return true;
+                    });
             String window=createWait(10).withMessage("The attached WebView page has no browser window")
                     .until(d -> driver.getWindowHandles().stream().filter(h -> h.equals(page[1])||h.equals("CDwindow-"+page[1]))
                             .findFirst().orElse(null));
@@ -77,12 +104,42 @@ public final class AndroidWebViewPageObject extends MainPageObject {
             createWait(35).withMessage("The configured WebView document did not load: "+expectedUrl).until(d -> {
                 if(!sameDestination(driver.getCurrentUrl(),expectedUrl))return false;
                 return Boolean.TRUE.equals(((JavascriptExecutor)driver).executeScript(
-                        "return document.readyState==='complete' && document.visibilityState==='visible' && !!document.body && "
-                        +"document.body.innerText.replace(/\\s+/g,' ').includes(arguments[0]);",
-                        expectedText.trim().replaceAll("\\s+"," ")));
+                        "return document.readyState==='complete' && document.visibilityState==='visible' && !!document.body;"));
             });
-            URI url=URI.create(driver.getCurrentUrl());
-            Allure.addAttachment("Verified WebView document",url.getScheme()+"://"+url.getHost()+url.getPath()+"\n"+driver.getTitle());
+            return action.get();
         } finally {android.context(original);}
+    }
+    private static String ownContextSummary(Object snapshot,String appPackage) {
+        if (!(snapshot instanceof List)) return "No context snapshot; response type="
+                +(snapshot==null?"null":snapshot.getClass().getSimpleName());
+        String own="WEBVIEW_"+appPackage;
+        StringBuilder result=new StringBuilder("context records=").append(((List<?>)snapshot).size()).append('\n');
+        for(Object entry:(List<?>)snapshot) {
+            if(!(entry instanceof Map)) continue;
+            Map<?,?> context=(Map<?,?>)entry;Object name=context.get("webviewName"),pages=context.get("pages");
+            if(!(name instanceof String)||!(own.equals(name)||((String)name).startsWith(own+":"))) continue;
+            result.append("own context=").append(name).append('\n');
+            if(!(pages instanceof List))continue;
+            for(Object item:(List<?>)pages) {
+                if(!(item instanceof Map))continue;
+                Map<?,?> candidate=(Map<?,?>)item;
+                result.append("page type=").append(candidate.get("type"));
+                try {
+                    URI uri=URI.create(String.valueOf(candidate.get("url")));
+                    result.append("; destination=").append(uri.getScheme()).append("://").append(uri.getHost())
+                            .append(String.valueOf(uri.getRawPath()).replaceAll("(?<=/)[A-Za-z0-9_-]{20,}(?=/|$)","[redacted-segment]"));
+                } catch(RuntimeException invalidUrl) {result.append("; URL unavailable");}
+                try {
+                    Map<?,?> description=new Json().toType(String.valueOf(candidate.get("description")),Map.class);
+                    for(String key:new String[]{"attached","visible","empty","width","height"}) {
+                        Object value=description.get(key);
+                        result.append("; ").append(key).append('=').append(value instanceof Boolean||value instanceof Number?value
+                                :value==null?"missing":value.getClass().getSimpleName());
+                    }
+                } catch(RuntimeException absentDescription) {result.append("; view metadata unavailable");}
+                result.append('\n');
+            }
+        }
+        return lib.DriverLogCollector.sanitize(result.toString());
     }
 }

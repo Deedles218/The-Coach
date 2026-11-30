@@ -4,11 +4,14 @@ import lib.ui.android.AndroidCoachFlowPageObject;
 import org.junit.Assert;
 import org.junit.Test;
 import org.openqa.selenium.TimeoutException;
+import org.openqa.selenium.By;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.remote.RemoteWebElement;
+import org.openqa.selenium.remote.RemoteWebDriver;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Collections;
 
 /** Cold-start offers must be dismissed before choosing login/logout navigation. */
 public class AndroidStartupPaywallUnitTests {
@@ -16,7 +19,14 @@ public class AndroidStartupPaywallUnitTests {
         String state;
         boolean refuseClose;
         final List<String> actions=new ArrayList<>();
-        Screen(String state) { super(null);this.state=state; }
+        Screen(String state) {
+            super(new RemoteWebDriver() {
+                @Override public List<WebElement> findElements(By locator) {
+                    return Collections.emptyList(); // This fixture has no system permission dialog.
+                }
+            });
+            this.state=state;
+        }
         @Override public void activateAppIfPossible() { }
         @Override public WebElement waitForFirstElementPresent(String[] locators,String message,long timeout) {
             actions.add("ready");return new RemoteWebElement();

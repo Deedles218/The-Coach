@@ -34,6 +34,7 @@ public class LocalizationPageObject extends MainPageObject {
     public void setSystemLanguage(String language, String expectedAppLanguage) throws Exception {
         String country = fixture.region(language);
         if (android) {
+            ((InteractsWithApps) driver).terminateApp(Platform.getInstance().getAndroidAppPackage());
             LocalizationDeviceState.setAndroidLocale(language, country);
         } else if (!LocalizationDeviceState.usesIOSLaunchArguments()) {
             Map<String, Object> args = new HashMap<>();
@@ -176,6 +177,7 @@ public class LocalizationPageObject extends MainPageObject {
             CoachFlowPageObjectFactory.get(driver).closeNotificationPromptIfPresent();
         }
         OnboardingPageObjectFactory.get(driver).closePaywallsAndPopups();
+        if (android) new lib.ui.android.AndroidCoachFlowPageObject(driver).dismissMainTabOverlaysIfPresent();
         // Existing iOS fallback identifies RESTORE in English. Scope the localized
         // variant to the same observed paywall close icon plus its Restore button.
         String restore = fixture.optional(language + ".paywall.restore");
@@ -201,6 +203,10 @@ public class LocalizationPageObject extends MainPageObject {
     public void openProfile() {
         if (android && isElementVisible(androidId("rvSettings"))) return;
         String configured = fixture.optional("locator.profile.open");
+        if (android && configured == null) {
+            new lib.ui.android.AndroidCoachFlowPageObject(driver).openProfile();
+            return;
+        }
         String[] candidates = configured == null ? (android ? new String[]{androidId("btnAction")}
                 : new String[]{"id:profile_button", "id:UserProfileImage", "id:WomanProfileImage"}) : new String[]{configured};
         waitForFirstElementAndClick(candidates, "Cannot open localized Profile", 15);
@@ -284,7 +290,16 @@ public class LocalizationPageObject extends MainPageObject {
     }
 
     private void clickLanguage(String locator) {
-        waitForElementAndClick(locator, "Cannot choose language", 10);
+        WebElement target = waitForElementVisible(locator, "Cannot choose language", 10);
+        if (android) {
+            WebElement selected = waitForElementVisible(fixture.required("language.selected.locator"),
+                    "Selected Android language is absent", 10);
+            if (getElementAccessibleName(target).equals(getElementAccessibleName(selected))) {
+                ((AndroidDriver) driver).navigate().back();
+                return;
+            }
+        }
+        target.click();
         String confirm = fixture.optional("language.confirm.locator");
         if (confirm != null) waitForElementAndClick(confirm, "Cannot confirm language change", 10);
         if (android) ((AndroidDriver) driver).navigate().back();

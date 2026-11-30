@@ -74,10 +74,13 @@ public final class VideoLessonPlayerPageObject extends MainPageObject {
             // as a dedicated card; do not click an unrelated practice player.
             String legacyPlayerCard = "id:" + ANDROID_ID + "vPlayer";
             String title = org.openqa.selenium.support.ui.Quotes.escape(lessonTitle);
+            String configuredVideoTitle = System.getProperty("coach.video.inlineTitle", lessonTitle).trim();
+            Assert.assertFalse("Configured inline video title must not be blank", configuredVideoTitle.isEmpty());
+            String videoTitle = org.openqa.selenium.support.ui.Quotes.escape(configuredVideoTitle);
             String detail = "//*[@resource-id='" + ANDROID_ID + "rvLessonDetail'";
             String videoCard = "//*[@resource-id='" + ANDROID_ID + "cvVideoHolder'";
             String inlinePlayerCard = "xpath:" + detail + "]" + videoCard + " and .//*[@resource-id='"
-                    + ANDROID_ID + "videoText' and @text=" + title + "]]";
+                    + ANDROID_ID + "videoText' and @text=" + videoTitle + "]]";
             String untitledPlayerCard = "xpath:" + detail + " and count(." + videoCard + "])=1"
                     + " and //*[@resource-id='" + ANDROID_ID + "tvControlHeader' and @text=" + title + "]]"
                     + videoCard + " and @clickable='true' and not(.//*[@resource-id='"
@@ -196,14 +199,10 @@ public final class VideoLessonPlayerPageObject extends MainPageObject {
     private int[] clockValues() {
         if (android) {
             return createWait(15).withMessage("Android player clocks are not accessible").until(d -> {
+                int[] clocks = androidClockSnapshot(driver.getPageSource(), ANDROID_ID);
+                if (clocks != null) return clocks;
                 showControls();
-                try {
-                    String current = driver.findElement(By.id(ANDROID_ID + "exo_position")).getText();
-                    String total = driver.findElement(By.id(ANDROID_ID + "exo_duration")).getText();
-                    return new int[]{parseClock(current), parseClock(total)};
-                } catch (StaleElementReferenceException staleControls) {
-                    return null;
-                }
+                return androidClockSnapshot(driver.getPageSource(), ANDROID_ID);
             });
         }
         return createWait(15).withMessage("iOS player clocks changed while reading").until(d -> {
@@ -216,6 +215,27 @@ public final class VideoLessonPlayerPageObject extends MainPageObject {
             ((JavascriptExecutor)driver).executeScript("mobile: tap", args);
             return iosClockSnapshot();
         });
+    }
+
+    /** Position and duration must belong to the same visible control snapshot. */
+    public static int[] androidClockSnapshot(String source, String resourcePrefix) {
+        try {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            NodeList nodes = factory.newDocumentBuilder().parse(new InputSource(new StringReader(source))).getElementsByTagName("*");
+            Integer position = null, duration = null;
+            for (int index = 0; index < nodes.getLength(); index++) {
+                org.w3c.dom.Element node = (org.w3c.dom.Element) nodes.item(index);
+                if ("false".equals(node.getAttribute("displayed"))) continue;
+                String id = node.getAttribute("resource-id"), value = node.getAttribute("text");
+                if (!value.matches("[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?")) continue;
+                if ((resourcePrefix + "exo_position").equals(id)) position = parseClock(value);
+                if ((resourcePrefix + "exo_duration").equals(id)) duration = parseClock(value);
+            }
+            return position == null || duration == null ? null : new int[]{position, duration};
+        } catch (Exception invalidSource) {
+            throw new IllegalStateException("Cannot parse Android player control snapshot", invalidSource);
+        }
     }
 
     private int[] iosClockSnapshot() {
@@ -586,8 +606,12 @@ public final class VideoLessonPlayerPageObject extends MainPageObject {
     private void showControls() {
         if (android && !isElementVisible("id:" + ANDROID_ID + "exo_duration")) {
             for (int attempt = 0; attempt < 3 && !isElementVisible("id:" + ANDROID_ID + "exo_duration"); attempt++) {
-                waitForElementAndClick("id:" + ANDROID_ID + "viewPlayer",
-                        "Cannot reveal Android video controls", 10);
+                Rectangle surface = waitForElementVisible("id:" + ANDROID_ID + "viewPlayer",
+                        "Cannot reveal Android video controls", 10).getRect();
+                Map<String,Object> reveal = new HashMap<String,Object>();
+                reveal.put("x", surface.x + surface.width / 4);
+                reveal.put("y", surface.y + surface.height / 4);
+                ((JavascriptExecutor)driver).executeScript("mobile: clickGesture", reveal);
                 try {
                     waitForElementVisible("id:" + ANDROID_ID + "exo_duration",
                             "Android video controls did not appear", 3);

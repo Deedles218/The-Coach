@@ -68,7 +68,8 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
             new AndroidWebViewPageObject(driver).assertLoaded(url,text);
         } else {
             waitForElementVisible("xpath://android.webkit.WebView", "FAQ WebView is absent", 15);
-            waitForElementVisible(androidText("How do I use The Coach app?"), "FAQ content did not load", 25);
+            String question = APP_PACKAGE.endsWith(".forher") ? "How to use the app?" : "How do I use The Coach app?";
+            waitForElementVisible(androidText(question), "FAQ content did not load", 25);
         }
     }
 
@@ -233,6 +234,14 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
         ONBOARDING_BACK_BUTTON = "id:" + APP_PACKAGE + ":id/ivBackArrow";
     }
 
+    // Bind the native auth contract before another platform initializes the shared legacy fields.
+    private static final String AUTH_TODAY = TAB_TODAY;
+    private static final String AUTH_EXPLORE = TAB_EXPLORE;
+    private static final String AUTH_CONFIRMATION = OTP_CONFIRMATION_TITLE;
+    private static final String AUTH_CONFIRMATION_CLOSE = OTP_CONFIRMATION_CLOSE_BUTTON;
+    private static final String AUTH_VARIANT_ERROR = LOGIN_ACCOUNT_VARIANT_ERROR;
+    private static final String AUTH_VALIDATION_ERROR = LOGIN_VALIDATION_ERROR;
+
     public AndroidCoachFlowPageObject(RemoteWebDriver driver) {
         super(driver);
     }
@@ -328,6 +337,7 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
     @Override
     @Step("Open Android Profile from the top of Today")
     public void openProfile() {
+        dismissMainTabOverlaysIfPresent();
         scrollTodayToTopIfPresent();
         try {
             super.openProfile();
@@ -373,7 +383,7 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
     @Override
     @Step("Verify Android Profile metrics and settings")
     public void assertProfileSmokeContentIsDisplayed() {
-        String contract=System.getProperty("coach.profile.settings","program");
+        String contract=System.getProperty("coach.profile.settings",APP_PACKAGE.endsWith(".forher")?"general":"program");
         Assert.assertTrue("coach.profile.settings must be program or general",
                 "program".equals(contract)||"general".equals(contract));
         String heading="general".equals(contract)?androidText("General"):PROFILE_PROGRAM_SETTINGS_TITLE;
@@ -466,21 +476,35 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
         submitLoginEmail();
         assertOtpScreenIsDisplayedForEmail(email);
         typeSecurityCode(otpCode);
-        closeOtpConfirmationIfPresent();
-        waitForFirstElementPresent(
-                new String[]{TAB_TODAY, TAB_EXPLORE, ANDROID_POST_AUTH_QUESTIONNAIRE_MARKER,
-                        LOGIN_ACCOUNT_VARIANT_ERROR, LOGIN_VALIDATION_ERROR},
-                "Android authorization produced no recognized dashboard, questionnaire, or account error",
-                30
-        );
-        if (isElementPresent(LOGIN_ACCOUNT_VARIANT_ERROR)) {
+        waitForAuthenticationDestination();
+        if (isElementPresent(AUTH_VARIANT_ERROR)) {
             throw new AccountVariantMismatchException(
                     "The account is assigned to another Coach application variant"
             );
         }
-        if (isElementPresent(LOGIN_VALIDATION_ERROR)) {
+        if (isElementPresent(AUTH_VALIDATION_ERROR)) {
             throw new AssertionError("Android authorization returned a validation error after OTP");
         }
+    }
+
+    /** One budget covers Firebase completion and a confirmation sheet that can appear late. */
+    protected void waitForAuthenticationDestination() {
+        long seconds = Long.parseLong(System.getProperty("coach.android.auth.timeoutSeconds", "75"));
+        Assert.assertTrue("coach.android.auth.timeoutSeconds must be between 1 and 180", seconds >= 1 && seconds <= 180);
+        final boolean[] confirmationClosed = {false};
+        createWait(seconds).withMessage(
+                "Android authorization produced no recognized dashboard, questionnaire, or account error after OTP")
+                .until(ignored -> {
+                    if (isElementPresent(AUTH_TODAY) || isElementPresent(AUTH_EXPLORE)
+                            || isElementPresent(ANDROID_POST_AUTH_QUESTIONNAIRE_MARKER)
+                            || isElementPresent(AUTH_VARIANT_ERROR) || isElementPresent(AUTH_VALIDATION_ERROR)) return true;
+                    if (!confirmationClosed[0] && isElementPresent(AUTH_CONFIRMATION)) {
+                        waitForElementAndClick(AUTH_CONFIRMATION_CLOSE,
+                                "Cannot close Android email confirmation screen", 10);
+                        confirmationClosed[0] = true;
+                    }
+                    return false;
+                });
     }
 
     @Override
@@ -589,7 +613,7 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
     }
 
     private boolean isAuthorizedDashboardDisplayed() {
-        return isElementPresent(TAB_TODAY) || isElementPresent(TAB_EXPLORE);
+        return isElementPresent(AUTH_TODAY) || isElementPresent(AUTH_EXPLORE);
     }
 
     private boolean isAnonymousSessionDisplayed() {
@@ -716,18 +740,15 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
     private void closeAuthorizedTransientSurfaceIfPresent() {
         waitForFirstElementPresent(new String[]{START_SCREEN_TITLE, LOGIN_SCREEN_TITLE, OTP_SCREEN_TITLE,
                 PROFILE_SCREEN, TAB_TODAY, TAB_EXPLORE, ANDROID_POST_AUTH_QUESTIONNAIRE_MARKER,
-                ANDROID_PERMISSION_DENY_BUTTON,
-                androidId("clPaywallContainer"), androidId("tvHeader"), androidId("tvGoalTitle"),
+                ANDROID_PERMISSION_DENY_BUTTON, "id:com.google.android.permissioncontroller:id/permission_deny_button",
+                androidId("containerMain"),
+                androidId("clPaywallContainer"), androidId("tvEworkbook"), androidId("tvHeader"), androidId("tvGoalTitle"),
                 androidId("tvControlHeader"), androidId("viewPlayer"), androidId("tvProgramTitle"),
                 androidId("balloon_text"), CLOSE_LOGIN_BUTTON, "xpath://android.webkit.WebView"},
                 "Android did not expose a recognized surface after launch", 20);
-        if (isElementVisible(ANDROID_PERMISSION_DENY_BUTTON)) {
-            waitForElementAndClick(ANDROID_PERMISSION_DENY_BUTTON,
-                    "Cannot dismiss the Android permission prompt during state recovery", 10);
-            waitForElementNotVisible(ANDROID_PERMISSION_DENY_BUTTON,
-                    "Android permission prompt did not close during state recovery", 10);
-        }
-        if (isElementVisible(androidId("clPaywallContainer"))) closeStartupPaywalls();
+        new AndroidOnboardingPageObject(driver).dismissOptionalNotificationPermissionIfPresent();
+        if (isElementVisible(androidId("clPaywallContainer")) || isElementVisible(androidId("tvEworkbook"))) closeStartupPaywalls();
+        dismissMainTabOverlaysIfPresent();
         if (isElementVisible(androidId("ivClose")) && isElementVisible(androidId("tvHeader"))) {
             waitForElementAndClick(androidId("ivClose"), "Cannot dismiss Android promo", 10);
             waitForElementNotVisible(androidId("ivClose"), "Android promo did not close", 10);
@@ -772,6 +793,37 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
                 );
             } catch (Exception ignored) {
                 // The surface may have disappeared during a re-render.
+            }
+        }
+    }
+
+    public void dismissMainTabOverlaysIfPresent() {
+        if (!(driver instanceof AndroidDriver)) return;
+        if (isAuthorizedDashboardDisplayed() || isElementPresent(androidId("containerMain"))) {
+            AndroidDriver android = (AndroidDriver) driver;
+            Object previousWindows = android.getSettings().get("enableMultiWindows");
+            try {
+            lib.ui.ProgramSwitchFeaturePageObject tutorial = new lib.ui.ProgramSwitchFeaturePageObject(driver);
+            final long[] stableSince = {0};
+            // Closing the foreground sheet and its underlying tutorial can each
+            // consume their own explicit transition wait before Today settles.
+            createWait(30).withMessage("Today tutorial and program selector did not settle").until(d -> {
+                if (isElementVisible(androidId("containerMain"))) {
+                    stableSince[0] = 0;
+                    new AndroidMyProgramsPageObject(driver).closeProgramSelector();
+                    return false;
+                }
+                if (tutorial.isProgramTooltipVisible()) {
+                    stableSince[0] = 0;
+                    tutorial.dismissProgramTooltipsIfPresent();
+                    return false;
+                }
+                if (isElementVisible(androidId("pbLoading"))) { stableSince[0] = 0; return false; }
+                if (stableSince[0] == 0) stableSince[0] = System.nanoTime();
+                return System.nanoTime() - stableSince[0] >= java.time.Duration.ofSeconds(1).toNanos();
+            });
+            } finally {
+                android.setSetting("enableMultiWindows", Boolean.parseBoolean(String.valueOf(previousWindows)));
             }
         }
     }

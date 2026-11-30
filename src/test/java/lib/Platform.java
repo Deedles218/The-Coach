@@ -67,7 +67,21 @@ public class Platform {
             DesiredCapabilities capabilities = this.getAndroidDesiredCapabilities();
             this.setCapabilityIfPresent(capabilities, "language", language);
             this.setCapabilityIfPresent(capabilities, "locale", locale);
-            return new AndroidDriver(URL, capabilities);
+            AndroidDriver driver = new AndroidDriver(URL, capabilities);
+            try {
+                // Hybrid questionnaire/video surfaces can keep accessibility events active indefinitely.
+                // Page objects already use explicit readiness waits instead of global UI-idle waits.
+                driver.setSetting("waitForIdleTimeout", androidUiIdleTimeout());
+                // noReset may attach while the other installed Coach variant owns the foreground.
+                if (shouldActivateAndroidApp(getAndroidAppPackage(), driver.getCurrentPackage())) {
+                    driver.activateApp(getAndroidAppPackage());
+                }
+                DriverLogCollector.bindAndroidSession(driver);
+                return driver;
+            } catch (RuntimeException failure) {
+                driver.quit();
+                throw failure;
+            }
         }else if (this.isIOS()) {
             DesiredCapabilities capabilities = this.getIOSDesiredCapabilities();
             this.setCapabilityIfPresent(capabilities, "language", language);
@@ -87,6 +101,17 @@ public class Platform {
         capabilities.setCapability("deviceName", this.getConfig("android.deviceName", "ANDROID_DEVICE_NAME", DEFAULT_ANDROID_DEVICE_NAME));
         capabilities.setCapability("platformVersion", this.getConfig("android.platformVersion", "ANDROID_PLATFORM_VERSION", DEFAULT_ANDROID_PLATFORM_VERSION));
         capabilities.setCapability("automationName", "UiAutomator2");
+        int commandTimeout = Integer.parseInt(this.getConfig("android.newCommandTimeout", "ANDROID_NEW_COMMAND_TIMEOUT", "300"));
+        if (commandTimeout < 1 || commandTimeout > 3600) {
+            throw new IllegalArgumentException("android.newCommandTimeout must be from 1 through 3600 seconds");
+        }
+        capabilities.setCapability("newCommandTimeout", commandTimeout);
+        int proxyTimeout = Integer.parseInt(this.getConfig("android.uiautomator2ServerReadTimeout",
+                "ANDROID_UIAUTOMATOR2_SERVER_READ_TIMEOUT", "30000"));
+        if (proxyTimeout < 5000 || proxyTimeout > 300000) {
+            throw new IllegalArgumentException("android.uiautomator2ServerReadTimeout must be from 5000 through 300000 milliseconds");
+        }
+        capabilities.setCapability("uiautomator2ServerReadTimeout", proxyTimeout);
         this.setBooleanCapabilityIfPresent(capabilities, "disableSuppressAccessibilityService",
                 this.getConfig("android.disableSuppressAccessibilityService",
                         "ANDROID_DISABLE_SUPPRESS_ACCESSIBILITY_SERVICE", null));
@@ -98,6 +123,8 @@ public class Platform {
         capabilities.setCapability("appPackage", this.getAndroidAppPackage());
         capabilities.setCapability("appActivity", this.getAndroidAppActivity());
         this.setCapabilityIfPresent(capabilities, "app", this.getAndroidAppPath());
+        this.setCapabilityIfPresent(capabilities, "chromedriverExecutable",
+                this.getConfig("android.chromedriverExecutable", "ANDROID_CHROMEDRIVER_EXECUTABLE", null));
         capabilities.setCapability(
                 "autoGrantPermissions",
                 this.getBooleanConfig("android.autoGrantPermissions", "ANDROID_AUTO_GRANT_PERMISSIONS", true)
@@ -111,6 +138,20 @@ public class Platform {
                 this.getBooleanConfig("android.fullReset", "ANDROID_FULL_RESET", false)
         );
         return capabilities;
+    }
+
+    private boolean shouldActivateAndroidApp(String requested, String foreground) {
+        return !requested.equals(foreground)
+                && !"com.android.permissioncontroller".equals(foreground)
+                && !"com.google.android.permissioncontroller".equals(foreground)
+                && !"com.android.systemui".equals(foreground);
+    }
+    public int androidUiIdleTimeout() {
+        int timeout = Integer.parseInt(getConfig("android.waitForIdleTimeout", "ANDROID_WAIT_FOR_IDLE_TIMEOUT", "1000"));
+        if (timeout < 0 || timeout > 10000) {
+            throw new IllegalArgumentException("android.waitForIdleTimeout must be from 0 through 10000 milliseconds");
+        }
+        return timeout;
     }
     private DesiredCapabilities getIOSDesiredCapabilities()
     {
@@ -188,7 +229,8 @@ public class Platform {
         return this.getConfig(
                 "onboarding.goal",
                 "ONBOARDING_GOAL",
-                "Boost overall health"
+                isAndroid() && getAndroidAppPackage().endsWith(".forher")
+                        ? "Cultivate desire" : "Boost overall health"
         );
     }
 

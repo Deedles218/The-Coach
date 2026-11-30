@@ -10,7 +10,7 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 from capture_localization_fixture import LOCALES, escape
-from localization_device import snapshot, restore, set_android_locale
+from localization_device import snapshot, restore, prepare, set_android_locale
 
 RESOURCES = {
     "welcome.start": ("continue_with_guest_account", True),
@@ -74,6 +74,7 @@ def capture_ui(data, udid, url):
         with urllib.request.urlopen(req, timeout=90) as response:
             return json.load(response)["value"]
     try:
+        prepare(state)
         caps = {"platformName": "Android", "appium:automationName": "UiAutomator2", "appium:udid": udid,
                 "appium:deviceName": udid, "appium:appPackage": data["appId"],
                 "appium:appActivity": data["source.activity"], "appium:noReset": True}
@@ -98,9 +99,9 @@ def capture_ui(data, udid, url):
         prefix = data["appId"] + ":id/"
         regions = {"en": "US", "fr": "FR", "de": "DE", "it": "IT", "es": "ES"}
         for language in LOCALES[data["variant"]]:
+            request(path + "/appium/device/terminate_app", {"appId": data["appId"]})
             set_android_locale(udid, language, regions[language])
-            for action in ("terminate_app", "activate_app"):
-                request(path + "/appium/device/" + action, {"appId": data["appId"]})
+            request(path + "/appium/device/activate_app", {"appId": data["appId"]})
             nodes = await_ids([prefix + "btnSignInAnonymous", prefix + "btnLogin"])
             data[language + ".welcome.start"] = nodes[prefix + "btnSignInAnonymous"].get("text")
             data[language + ".welcome.login"] = nodes[prefix + "btnLogin"].get("text")
@@ -112,8 +113,13 @@ def capture_ui(data, udid, url):
                 if " ".join(actual.split()) != " ".join(expected.split()):
                     raise ValueError("UI does not match the requested APK locale: " + language + "." + key)
                 data[language + "." + key] = actual
-            # Cold launch at the next iteration returns to Welcome. Login's
-            # toolbar back opens the questionnaire and races its transition.
+            # The validated Login proves the requested locale reached the app.
+            # Freeze Welcome after a second cold launch in that same locale.
+            for action in ("terminate_app", "activate_app"):
+                request(path + "/appium/device/" + action, {"appId": data["appId"]})
+            nodes = await_ids([prefix + "btnSignInAnonymous", prefix + "btnLogin"])
+            data[language + ".welcome.start"] = nodes[prefix + "btnSignInAnonymous"].get("text")
+            data[language + ".welcome.login"] = nodes[prefix + "btnLogin"].get("text")
             print("Captured Welcome/Login: " + language, flush=True)
         data["source.origin"] = "frozen APK resources + observed Welcome/Login UI; linguistic review pending"
     finally:

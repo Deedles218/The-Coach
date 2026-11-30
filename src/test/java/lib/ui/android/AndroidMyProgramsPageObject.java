@@ -29,9 +29,9 @@ public final class AndroidMyProgramsPageObject extends AndroidDailyPlanPageObjec
     }
 
     @Override public void openProgramSelector() {
-        getActiveProgramName();
         ProgramSwitchFeaturePageObject tutorial = new ProgramSwitchFeaturePageObject(driver);
         String sheet = "id:" + prefix + "containerMain";
+        if (!isElementVisible(sheet)) getActiveProgramName();
         tutorial.dismissProgramTooltipsIfPresent();
         if (!isElementVisible(sheet)) waitForElementAndClick(TODAY_PROGRAM_HEADING, "Cannot open Android My Programs", 10);
         createWait(15).withMessage("ON Main Journey container is absent").until(ignored -> {
@@ -119,7 +119,7 @@ public final class AndroidMyProgramsPageObject extends AndroidDailyPlanPageObjec
     }
 
     public void selectSavedProgram(String title, boolean confirmation) {
-        waitForElementAndClick("xpath:" + row(title), "Android saved program is absent", 10);
+        chooseSavedProgram(title);
         if (confirmation) {
             ProgramSwitchFeaturePageObject switcher = new ProgramSwitchFeaturePageObject(driver);
             switcher.waitForConfirmation();
@@ -131,6 +131,11 @@ public final class AndroidMyProgramsPageObject extends AndroidDailyPlanPageObjec
             tutorial.dismissProgramTooltipsIfPresent();
             return isElementVisible(TODAY_PROGRAM_HEADING) && title.equals(getActiveProgramName());
         });
+    }
+
+    /** Leaves confirmation and tutorial handling to the feature scenario. */
+    public void chooseSavedProgram(String title) {
+        waitForElementAndClick("xpath:" + row(title), "Android saved program is absent", 10);
     }
 
     private String row(String title) {

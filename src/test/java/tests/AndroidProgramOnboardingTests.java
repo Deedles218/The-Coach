@@ -175,9 +175,7 @@ public class AndroidProgramOnboardingTests extends CoreTestCase {
         selection.acceptRecommendation(main);
         List<String> available = selection.cardTitles(), chosen = Collections.singletonList(available.get(0));
         selection.selectOnly(chosen); selection.openSummary();
-        selection.waitForElementAndClick("id:" + Platform.getInstance().getAndroidAppPackage() + ":id/btnAction",
-                "Go to my daily plan is unavailable", 10);
-        selection.closeStartupPrompts();
+        selection.startDailyPlanKeepingTutorial(main);
         ProgramSwitchFeaturePageObject tutorial = new ProgramSwitchFeaturePageObject(driver);
         tutorial.waitForFirstTooltip(); tutorial.dismissFirstTooltip();
         if (selection.isElementVisible("id:" + Platform.getInstance().getAndroidAppPackage() + ":id/containerMain")) today.closeProgramSelector();

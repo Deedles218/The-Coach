@@ -29,7 +29,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -41,6 +42,7 @@ public class CoreTestCase {
     protected RemoteWebDriver driver;
     private Description activeDescription;
     private boolean appReinstalledDuringCleanup;
+    private final Map<String, Integer> artifactCaptures = new HashMap<>();
 
     @Rule
     public TestRule sessionLifecycle = new TestRule() {
@@ -156,6 +158,12 @@ public class CoreTestCase {
         if (driver == null
                 || (!"logout".equals(TestData.testIsolationMode())
                 && !"reinstall".equals(TestData.testIsolationMode()))) {
+            return;
+        }
+
+        if ("logout".equals(TestData.testIsolationMode())
+                && Platform.getInstance().isFreshAndroidInstallConfigured()) {
+            // Appium fullReset removes this installation on quit. Anonymous profiles have no Logout action.
             return;
         }
 
@@ -334,7 +342,10 @@ public class CoreTestCase {
     }
 
     protected final void captureFailureArtifacts(Throwable throwable, Description description) {
-        String testName = safeArtifactName(description == null ? "unknown-test" : description.getMethodName());
+        String baseName = safeArtifactName(description == null ? "unknown-test" : description.getMethodName());
+        int capture = artifactCaptures.getOrDefault(baseName, 0) + 1;
+        artifactCaptures.put(baseName, capture);
+        String testName = capture == 1 ? baseName : baseName + "-capture-" + capture;
         Path screenshotsDirectory = Paths.get("target", "screenshots");
         Path pageSourceDirectory = Paths.get("target", "page-source");
         Path logsDirectory = Paths.get("target", "appium-logs");
@@ -358,8 +369,22 @@ public class CoreTestCase {
             attachArtifactCaptureError("artifact directories", directoryFailure);
         }
 
+        // Persist the primary error and app logs before UI diagnostics can stall on a failed proxy.
+        AllureReportSupport.attachFailureContext(throwable, description);
+        try {
+            String logs = collectDriverLogs();
+            String failure = DriverLogCollector.sanitize(throwable == null ? "unknown failure" : throwable.toString());
+            Path logPath = logsDirectory.resolve(testName + ".log");
+            byte[] logBytes = (failure + "\n" + logs).getBytes(StandardCharsets.UTF_8);
+            Files.write(logPath, logBytes);
+            addAllureAttachment("Failure Appium/driver log", "text/plain", logBytes, "log");
+        } catch (Exception logFailure) {
+            attachArtifactCaptureError("Appium/driver logs", logFailure);
+        }
+
         String rawPageSource = null;
         String pageSource = null;
+        String credentialPageSource = null;
         byte[] rawScreenshot = null;
         try {
             if (!(driver instanceof TakesScreenshot)) {
@@ -376,13 +401,16 @@ public class CoreTestCase {
             } else {
                 rawPageSource = driver.getPageSource();
                 FailureClassifier.addPageEvidence(throwable, rawPageSource);
-                pageSource = TestData.sanitizeSensitiveData(rawPageSource);
+                pageSource = DriverLogCollector.sanitize(rawPageSource);
                 if (isOtpScreenSource(rawPageSource)) {
                     // OTP may be exposed as four independent accessibility nodes.
                     pageSource = pageSource.replaceAll("((?:name|label|value|text)=\")[0-9](\")", "$1*$2");
                 }
-                pageSource = pageSource.replace("<redacted-email>", "&lt;redacted-email&gt;")
-                        .replace("<redacted-otp>", "&lt;redacted-otp&gt;");
+                pageSource = pageSource.replaceAll("<(redacted-[A-Za-z0-9_-]+)>", "&lt;$1&gt;");
+                credentialPageSource = pageSource;
+                if (Platform.getInstance().isAndroid()) {
+                    pageSource = AndroidDiagnosticSource.sanitizeSystemWindows(pageSource);
+                }
             }
             Path pageSourcePath = pageSourceDirectory.resolve(testName + ".xml");
             Files.write(pageSourcePath, pageSource.getBytes(StandardCharsets.UTF_8));
@@ -402,7 +430,7 @@ public class CoreTestCase {
                 captureFailureScreenshot(
                         rawScreenshot,
                         rawPageSource,
-                        pageSource,
+                        credentialPageSource,
                         screenshotsDirectory,
                         testName
                 );
@@ -411,16 +439,6 @@ public class CoreTestCase {
             }
         }
 
-        try {
-            String logs = collectDriverLogs();
-            String failure = TestData.sanitizeSensitiveData(throwable == null ? "unknown failure" : throwable.toString());
-            Path logPath = logsDirectory.resolve(testName + ".log");
-            byte[] logBytes = (failure + "\n" + logs).getBytes(StandardCharsets.UTF_8);
-            Files.write(logPath, logBytes);
-            addAllureAttachment("Failure Appium/driver log", "text/plain", logBytes, "log");
-        } catch (Exception logFailure) {
-            attachArtifactCaptureError("Appium/driver logs", logFailure);
-        }
     }
 
     private void captureFailureScreenshot(
@@ -508,27 +526,7 @@ public class CoreTestCase {
     }
 
     private String collectDriverLogs() {
-        StringBuilder logs = new StringBuilder();
-        try {
-            Set<String> logTypes = driver.manage().logs().getAvailableLogTypes();
-            for (String logType : logTypes) {
-                // UiAutomator2 exposes a very large bugreport stream. On the
-                // local Android emulator it can remain open indefinitely after
-                // a failed command, preventing Surefire from finishing. The
-                // useful failure context is already covered by logcat/server;
-                // keep bugreport collection for the existing non-Android flow.
-                if (Platform.getInstance().isAndroid() && "bugreport".equalsIgnoreCase(logType)) {
-                    continue;
-                }
-                logs.append("[log type: ").append(logType).append("]\n");
-                logs.append(driver.manage().logs().get(logType).toString()).append("\n");
-            }
-        } catch (Exception logFailure) {
-            logs.append("Driver log collection unavailable: ")
-                    .append(logFailure.getClass().getSimpleName())
-                    .append("\n");
-        }
-        return TestData.sanitizeSensitiveData(logs.toString());
+        return DriverLogCollector.collect(driver);
     }
 
     private String safeArtifactName(String value) {

@@ -106,10 +106,13 @@ public final class ProgramSelectionApi {
         Files.createDirectories(Paths.get("target"));
         Path folder = Files.createTempDirectory(Paths.get("target"), "program-selection-api-");
         Path result = folder.resolve("result.json"), log = folder.resolve("check.log");
-        List<String> command = new ArrayList<>(Arrays.asList("python3", "scripts/check_program_selection_api.py", operation,
+        boolean releaseObservation = platform.isAndroid() && Boolean.getBoolean("coach.programSelection.allowProduction");
+        Assert.assertTrue("Android release evidence supports observations only", !releaseObservation || "observe".equals(operation));
+        List<String> command = new ArrayList<>(Arrays.asList("python3", releaseObservation
+                ? "scripts/read_android_release_program_selection.py" : "scripts/check_program_selection_api.py", operation,
                 "--device", device, "--bundle", bundle, "--output", result.toString()));
         command.addAll(Arrays.asList("--platform", prefix));
-        if (production) command.add("--allow-production-read");
+        if (production || releaseObservation) command.add("--allow-production-read");
         command.addAll(Arrays.asList(options));
         Process check = new ProcessBuilder(command)
                 .redirectErrorStream(true).redirectOutput(log.toFile()).start();

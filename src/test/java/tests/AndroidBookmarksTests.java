@@ -61,6 +61,11 @@ public class AndroidBookmarksTests extends BookmarksTests {
             verifyProfileAndReturnToToday(account);
         } catch (TimeoutException loginTimeout) {
             recoverWorkbookLogin(account, loginTimeout);
+        } catch (lib.PostAuthQuestionnaireException freshFixture) {
+            AndroidOnboardingPageObject onboarding = new AndroidOnboardingPageObject(driver);
+            if (!onboarding.isJourneySelectionVisible()) throw freshFixture;
+            onboarding.finishLinkedFixtureJourneyToToday(java.util.Collections.emptyList());
+            verifyProfileAndReturnToToday(account);
         }
     }
 
@@ -69,6 +74,7 @@ public class AndroidBookmarksTests extends BookmarksTests {
         coach.openProfile();
         ((AndroidCoachFlowPageObject) coach).assertAuthenticatedProfileForEmail(account.getEmail());
         coach.returnToMainScreenFromProfile();
+        ((AndroidCoachFlowPageObject) coach).dismissMainTabOverlaysIfPresent();
         coach.openToday();
     }
 
@@ -184,6 +190,7 @@ public class AndroidBookmarksTests extends BookmarksTests {
 
         InteractsWithApps apps = (InteractsWithApps) driver;
         try {
+            captureFailureArtifacts(loginTimeout, Description.createTestDescription(getClass(), "fixtureWorkbookBeforeRecovery"));
             driver.navigate().back();
             coach.waitForElementNotVisible(workbook, "Android workbook stayed open after Back", 10);
             apps.terminateApp(packageName);
@@ -193,9 +200,13 @@ public class AndroidBookmarksTests extends BookmarksTests {
             String introduction = "xpath://*[@resource-id='" + packageName + ":id/viewPager']"
                     + "//*[@resource-id='" + packageName + ":id/tvHeader'"
                     + " and starts-with(@text,'Introducing your main program:')]";
-            coach.waitForFirstElementPresent(new String[]{today, introduction},
+            String journey = "xpath://*[@text=" + org.openqa.selenium.support.ui.Quotes.escape(
+                    lib.ui.android.AndroidProgramSelectionPageObject.FIRST_INTERSTITIAL) + "]";
+            coach.waitForFirstElementPresent(new String[]{today, introduction, journey},
                     "Android app did not resume Today or the main-program introduction", 25);
-            if (coach.isElementVisible(introduction)) {
+            if (coach.isElementVisible(journey)) {
+                new AndroidOnboardingPageObject(driver).finishLinkedFixtureJourneyToToday(java.util.Collections.emptyList());
+            } else if (coach.isElementVisible(introduction)) {
                 new AndroidOnboardingPageObject(driver)
                         .closePaywallsAndPopupsUntil(() -> coach.isElementVisible(today));
             }

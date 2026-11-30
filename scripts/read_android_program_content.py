@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import time
 import urllib.request
-from read_android_module_content import session, api_host, NoRedirect
+from read_android_module_content import session, api_host, NoRedirect, installed_build as release_build, gender_header
 from read_simulator_program_content import _oracle
 
 
@@ -16,12 +16,13 @@ def read(serial, program, boundary):
     if package and package!='com.vamapps.thecoach':raise RuntimeError('Destination evidence is scoped to the male app')
     uid, token=session(serial)
     if uid != os.environ.get('COACH_EXPECTED_ACCOUNT_UID'): raise RuntimeError('Wrong fixture UID')
-    version,build='1.40.21','339'
+    artifact=release_build(serial)
+    version,build=artifact['version'],artifact['build']
     if package:
         from read_android_email_enforcement import installed_build
         artifact=installed_build(serial,package);version,build=artifact['version'],artifact['build']
     headers={'Authorization':'FirebaseToken '+token,'AppVersion':version,'BuildVersion':build,
-             'X-Gender':'male','Language':'en','Timezone':'Europe/Samara','Cache-Control':'no-cache'}
+             'X-Gender':gender_header('com.vamapps.thecoach'),'Language':'en','Timezone':'Europe/Samara','Cache-Control':'no-cache'}
     opener=urllib.request.build_opener(NoRedirect())
     def get(route):
         with opener.open(urllib.request.Request(api_host()+route,headers=headers),timeout=12) as response:

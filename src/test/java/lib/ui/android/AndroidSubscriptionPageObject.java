@@ -34,19 +34,32 @@ public class AndroidSubscriptionPageObject extends SubscriptionPageObject {
     private static final By PLAN_CARD = By.id(ID_PREFIX + "layoutSubscription");
     private static final By SELECTED_RADIO = By.id(ID_PREFIX + "rbChecked");
     private static final By TERMS_DESTINATION = By.xpath(
-            "//android.webkit.WebView "
-                    + "| //*[(contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'privacy') "
-                    + "or contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'terms')) "
-                    + "and not(ancestor-or-self::*[@resource-id='" + ID_PREFIX + "clPaywallContainer'])]"
+            "//android.webkit.WebView//*[(contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'privacy policy') "
+                    + "or contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'terms of') "
+                    + "or contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'terms and conditions'))]"
     );
+    private static final By PLAY_POST_PURCHASE_PROMPT = By.xpath(
+            "//*[@package='com.android.vending' and (@text='Unlock more from Google Play' "
+                    + "or @text='Get Google Play Points from purchases like this')]");
+    private static final String PLAY_POST_PURCHASE_NOT_NOW =
+            "xpath://*[@package='com.android.vending' and @text='Not now' and @enabled='true']";
+    private static final By PLAY_TEST_MARKER = By.xpath(
+            "//*[@package='com.android.vending' and ("
+                    + "contains(translate(concat(@text,' ',@content-desc),'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'test purchase') "
+                    + "or contains(translate(concat(@text,' ',@content-desc),'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'test order') "
+                    + "or contains(translate(concat(@text,' ',@content-desc),'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'test card') "
+                    + "or contains(translate(concat(@text,' ',@content-desc),'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'test instrument'))]");
+    private static final By PLAY_PRICE_COPY = By.xpath(
+            "//*[@package='com.android.vending' and (contains(@text,'€') or contains(@text,'EUR') "
+                    + "or contains(@text,'$') or contains(@text,'£'))]");
     private static final By RESTORE_RESULT = By.xpath(
-            "//android.widget.Toast "
-                    + "| //android.app.Dialog "
-                    + "| //*[(contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'restor') "
+            "//*[(contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'restor') "
                     + "or contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'no active') "
                     + "or contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'not found') "
-                    + "or contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'expired')) "
-                    + "and @resource-id!='" + ID_PREFIX + "btnRestore']"
+                    + "or contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'expired') "
+                    + "or contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'error') "
+                    + "or contains(translate(@text,'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'unable')) "
+                    + "and not(ancestor-or-self::*[@resource-id='" + ID_PREFIX + "clPaywallContainer'])]"
     );
     private static final String[] PLAY_PURCHASE_MARKERS = new String[]{
             "xpath://*[@text='Subscribe' or @text='SUBSCRIBE' or @text='Buy' or @text='BUY' "
@@ -61,6 +74,8 @@ public class AndroidSubscriptionPageObject extends SubscriptionPageObject {
     public AndroidSubscriptionPageObject(RemoteWebDriver driver) {
         super(driver);
     }
+
+    public boolean isPaywallDisplayed() { return isElementVisible(PAYWALL); }
 
     @Override
     @Step("Verify Android subscription paywall is fully loaded")
@@ -103,6 +118,7 @@ public class AndroidSubscriptionPageObject extends SubscriptionPageObject {
         createWait(20).withMessage(
                 "Google Play dialog is not visibly marked as a test purchase; confirmation is blocked to prevent a real charge\n"
         ).until(webDriver -> hasTestPurchaseMarker());
+        attachTestStorePrice();
         waitForFirstElementAndClick(
                 PLAY_CONFIRM_BUTTONS,
                 "Cannot confirm Google Play test purchase. Verify the account is a license tester and the dialog says this is a test purchase.",
@@ -113,8 +129,14 @@ public class AndroidSubscriptionPageObject extends SubscriptionPageObject {
     @Override
     @Step("Verify Android premium access after purchase")
     public void assertPurchaseCompleted() {
+        assertPurchaseCompleted(() -> new AndroidOnboardingPageObject(driver).finishNewUserJourneyToToday());
+    }
+
+    /** The caller owns fixture identity, selected journeys and tutorial policy. */
+    public void assertPurchaseCompleted(Runnable finishNewUserJourney) {
+        AndroidOnboardingPageObject onboarding = new AndroidOnboardingPageObject(driver);
         createWait(45).withMessage(
-                "Android purchase did not close the paywall and open premium Today content\n"
+                "Android purchase did not close the paywall and resume onboarding or Today\n"
         ).until(webDriver -> {
             String source = normalizeWhitespace(driver.getPageSource()).toLowerCase(Locale.US);
             if (source.contains("billing system is currently paused")) {
@@ -123,8 +145,14 @@ public class AndroidSubscriptionPageObject extends SubscriptionPageObject {
                                 + "for the account/device region"
                 );
             }
-            return isElementVisible(TODAY_TAB);
+            if (dismissPostPurchasePlayPromptIfPresent()) return false;
+            return !isGooglePlayForeground() && !isElementVisible(PAYWALL)
+                    && (isElementVisible(TODAY_TAB) || onboarding.isJourneySelectionVisible()
+                    || onboarding.isRequiredEmailVisible() || onboarding.isWorkbookUpsellVisible());
         });
+        if (!isElementVisible(TODAY_TAB)) finishNewUserJourney.run();
+        waitForElementVisible(TODAY_TAB, "Premium Today did not open after the post-purchase journey", 30);
+        Assert.assertFalse("Subscription paywall remained after purchase", isElementVisible(PAYWALL));
     }
 
     @Override
@@ -137,7 +165,7 @@ public class AndroidSubscriptionPageObject extends SubscriptionPageObject {
         );
         disclosure.click();
         try {
-            createWait(3).until(webDriver -> termsDestinationIsVisible());
+            createWait(3).until(webDriver -> termsShellIsVisible());
             return;
         } catch (TimeoutException ignored) {
             // In 1.40.8 the links are ClickableSpans inside one TextView and
@@ -161,11 +189,14 @@ public class AndroidSubscriptionPageObject extends SubscriptionPageObject {
     @Override
     @Step("Verify exact Android auto-renewal disclosure")
     public void assertAutoRenewalDisclosure() {
+        String expected = System.getProperty("coach.paywall.expectedDisclosure", "").trim();
+        Assert.assertFalse("Supply the reviewed Android/locale/store-price fixture with "
+                + "-Dcoach.paywall.expectedDisclosure; the iOS disclosure is a different contract", expected.isEmpty());
         createWait(20).withMessage("Android subscription disclosure did not load\n")
                 .until(webDriver -> !combinedDisclosureText().isEmpty());
         Assert.assertEquals(
                 "Unexpected Android subscription auto-renewal disclosure",
-                EXPECTED_AUTO_RENEWAL_DISCLOSURE,
+                normalizeWhitespace(expected),
                 combinedDisclosureText()
         );
     }
@@ -191,7 +222,7 @@ public class AndroidSubscriptionPageObject extends SubscriptionPageObject {
         waitForElementAndClick(RESTORE_BUTTON, "Cannot tap Android Restore", 15);
         createWait(35).withMessage("Android Restore did not produce restored access or an explicit result\n")
                 .until(webDriver -> isElementVisible(TODAY_TAB)
-                        || !driver.findElements(RESTORE_RESULT).isEmpty());
+                        || restoreResultIsVisible());
     }
 
     private List<WebElement> visiblePlanCards() {
@@ -268,16 +299,48 @@ public class AndroidSubscriptionPageObject extends SubscriptionPageObject {
     }
 
     private boolean termsDestinationIsVisible() {
-        return !APP_PACKAGE.equals(currentAndroidPackage())
-                || !driver.findElements(TERMS_DESTINATION).isEmpty();
+        return driver.findElements(TERMS_DESTINATION).stream().anyMatch(WebElement::isDisplayed);
+    }
+
+    private boolean termsShellIsVisible() {
+        return driver.findElements(By.className("android.webkit.WebView")).stream().anyMatch(WebElement::isDisplayed);
+    }
+
+    private boolean restoreResultIsVisible() {
+        return driver.findElements(RESTORE_RESULT).stream().anyMatch(WebElement::isDisplayed);
     }
 
     private boolean hasTestPurchaseMarker() {
-        String purchaseSheetSource = normalizeWhitespace(driver.getPageSource()).toLowerCase(Locale.US);
-        return purchaseSheetSource.contains("test purchase")
-                || purchaseSheetSource.contains("test order")
-                || purchaseSheetSource.contains("test card")
-                || purchaseSheetSource.contains("test instrument");
+        return isGooglePlayForeground() && visiblePlayTestMarker();
+    }
+
+    private boolean visiblePlayTestMarker() {
+        return driver.findElements(PLAY_TEST_MARKER).stream().anyMatch(WebElement::isDisplayed);
+    }
+
+    private boolean postPurchasePlayPromptIsVisible() {
+        return driver.findElements(PLAY_POST_PURCHASE_PROMPT).stream().anyMatch(WebElement::isDisplayed);
+    }
+
+    private boolean dismissPostPurchasePlayPromptIfPresent() {
+        if (!isGooglePlayForeground() || !postPurchasePlayPromptIsVisible()) return false;
+        waitForElementAndClick(PLAY_POST_PURCHASE_NOT_NOW, "Cannot dismiss the Google Play post-purchase offer", 10);
+        createWait(10).withMessage("The Google Play post-purchase offer did not close")
+                .until(d -> !postPurchasePlayPromptIsVisible());
+        return true;
+    }
+
+    private void attachTestStorePrice() {
+        List<String> prices = new ArrayList<>();
+        for (WebElement element : driver.findElements(PLAY_PRICE_COPY)) {
+            if (element.isDisplayed()) {
+                String text = normalizedText(element);
+                if (!text.isEmpty() && !prices.contains(text)) prices.add(text);
+            }
+        }
+        io.qameta.allure.Allure.addAttachment("Google Play TEST purchase price",
+                lib.DriverLogCollector.sanitize(prices.isEmpty()
+                        ? "Visible store price copy was not exposed by UiAutomator2" : String.join("\n", prices)));
     }
 
     private String currentAndroidPackage() {

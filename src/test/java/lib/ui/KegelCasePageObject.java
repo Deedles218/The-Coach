@@ -52,7 +52,7 @@ public final class KegelCasePageObject extends MainPageObject {
             io.appium.java_client.android.AndroidDriver android = (io.appium.java_client.android.AndroidDriver) driver;
             android.setSetting("enableMultiWindows", true);
             // Exercise animation does not become idle; actions still use explicit UI waits.
-            android.setSetting("waitForIdleTimeout", 1000);
+            android.setSetting("waitForIdleTimeout", Platform.getInstance().androidUiIdleTimeout());
         }
     }
 

@@ -11,7 +11,9 @@ public enum OnboardingGoal {
     BEAT_ERECTILE_DYSFUNCTION("Beat erectile dysfunction", "KIH"),
     BOOST_OVERALL_HEALTH("Boost overall health", "OH"),
     OVERCOME_PORN_ADDICTION("Overcome porn addiction", "Unhooked"),
-    IMPROVE_SEX_SKILLS("Improve sex skills", "SIAS");
+    IMPROVE_SEX_SKILLS("Improve sex skills", "SIAS"),
+    CULTIVATE_DESIRE("Cultivate desire", "Path to Desire"),
+    INCREASE_PELVIC_SENSITIVITY("Increase pelvic sensitivity", "Kegel Journey");
 
     private final String displayName;
     private final String expectedProgram;
@@ -40,7 +42,7 @@ public enum OnboardingGoal {
         throw new IllegalArgumentException(
                 "Unsupported onboarding goal '" + value + "'. Supported values: "
                         + "Beat premature ejaculation, Beat erectile dysfunction, "
-                        + "Boost overall health, Overcome porn addiction, Improve sex skills"
+                        + "Boost overall health, Overcome porn addiction, Improve sex skills, Cultivate desire, Increase pelvic sensitivity"
         );
     }
 

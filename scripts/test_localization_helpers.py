@@ -7,9 +7,36 @@ from unittest.mock import patch
 from capture_localization_fixture import collect, escape, LOCALES, RESOURCES
 from localization_device import update_app_language, app_preferences, android_locale, set_android_locale, language_menu_preferences
 from capture_android_localization_fixture import collect as collect_android, parse_resources
+import localization_device as device
 
 
 class LocalizationHelpersTests(unittest.TestCase):
+    def test_android_app_override_is_cleared_only_for_the_selected_package(self):
+        state = {'platform': 'android', 'udid': 'emulator-5600', 'appId': 'com.vamapps.thecoach',
+                 'locale': 'en-US', 'appLocales': ['fr-FR']}
+        with patch.object(device, 'adb') as adb, patch.object(device, 'set_android_app_locales') as app:
+            device.prepare(state)
+            adb.assert_called_once_with('emulator-5600', 'shell', 'am', 'force-stop', 'com.vamapps.thecoach')
+            app.assert_called_once_with('emulator-5600', 'com.vamapps.thecoach', [])
+
+    def test_android_restore_preserves_the_exact_app_override_and_device_language(self):
+        state = {'platform': 'android', 'udid': 'emulator-5600', 'appId': 'com.vamapps.thecoach.forher',
+                 'locale': 'es-ES', 'appLocales': ['fr-FR', 'en-US']}
+        with patch.object(device, 'adb'), patch.object(device, 'set_android_locale') as system, \
+             patch.object(device, 'set_android_app_locales') as app:
+            device.restore(state)
+            system.assert_called_once_with('emulator-5600', 'es', 'ES')
+            app.assert_called_once_with('emulator-5600', 'com.vamapps.thecoach.forher', ['fr-FR', 'en-US'])
+
+    def test_android_locale_manager_response_retains_all_app_languages(self):
+        with patch.object(device, 'adb', return_value='Locales for app for user 0 are [fr-FR,en-US]'):
+            self.assertEqual(['fr-FR', 'en-US'], device.android_app_locales('emulator-5600', 'app'))
+
+    def test_empty_android_app_locale_restores_system_inheritance(self):
+        with patch.object(device, 'adb') as adb, patch.object(device, 'android_app_locales', side_effect=[['fr-FR'], []]):
+            device.set_android_app_locales('emulator-5600', 'app', [])
+            self.assertEqual(('',), adb.call_args.args[-1:])
+
     def test_language_menu_preserves_the_device_language_for_override_checks(self):
         self.assertEqual(language_menu_preferences(["fr"]), ["fr", "en"])
         self.assertEqual(language_menu_preferences(["en-US"]), ["en-US", "fr"])
@@ -44,6 +71,14 @@ class LocalizationHelpersTests(unittest.TestCase):
         with patch("localization_device.android_locale", return_value="en-US"), patch("localization_device.adb") as command:
             set_android_locale("emulator-5554", "en", "US")
             command.assert_not_called()
+
+    def test_changed_locale_waits_for_applied_resources_after_the_setting_changes(self):
+        with patch.object(device, 'android_locale', side_effect=['en-US', 'fr-FR']), \
+             patch.object(device, 'adb', side_effect=['Broadcast completed: result=-1',
+                         'config: en-rUS-ldltr', 'config: fr-rFR-ldltr']) as adb, \
+             patch.object(device.threading.Event, 'wait'):
+            device.set_android_locale('emulator-5600', 'fr', 'FR')
+            self.assertEqual(2, sum(call.args[-2:] == ('am', 'get-config') for call in adb.call_args_list))
 
     def test_missing_locale_never_reuses_english(self):
         def read(relative):

@@ -10,7 +10,8 @@ class AndroidSubscriptionEvidenceTests(unittest.TestCase):
     def read(self, state):
         opener=MagicMock()
         opener.open.return_value=io.StringIO(json.dumps({'userdata':{'subscription':state}}))
-        with patch.object(billing,'session',return_value=('new-fixture','token')), patch.object(billing.urllib.request,'build_opener',return_value=opener):
+        with patch.object(billing,'session',return_value=('new-fixture','token')), patch.object(billing.urllib.request,'build_opener',return_value=opener), \
+             patch.object(billing,'installed_build',return_value={'version':'1.45.7','build':'357'}):
             return billing.read('emulator-5554','new-fixture')
     def test_inactive_fixture_cannot_count_as_paid(self): self.assertIs(False,self.read({'active':False})['active'])
     def test_active_state_is_preserved(self): self.assertIs(True,self.read({'active':True})['active'])

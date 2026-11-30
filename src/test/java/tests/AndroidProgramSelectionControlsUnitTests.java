@@ -54,4 +54,34 @@ public class AndroidProgramSelectionControlsUnitTests {
         try { screen.reveal("tvLearnMore"); Assert.fail("Missing Learn More was accepted"); }
         catch (TimeoutException expected) { Assert.assertTrue(expected.getMessage().contains("Last Longer/tvLearnMore")); }
     }
+
+    private static class EmailScreen extends AndroidProgramSelectionPageObject {
+        boolean registered;
+        EmailScreen() {
+            super(new org.openqa.selenium.remote.RemoteWebDriver() {
+                @Override public List<WebElement> findElements(org.openqa.selenium.By locator) {
+                    return Collections.singletonList(new RemoteWebElement() {
+                        @Override public boolean isDisplayed() { return true; }
+                    });
+                }
+            });
+        }
+        @Override public void beginDailyPlan() { }
+        @Override protected void confirmNewUserEmail() { registered = true; }
+        @Override public void closeStartupPrompts() { Assert.fail("Forbidden registration was accepted"); }
+    }
+
+    @Test public void summaryKeepingTutorialCannotRegisterAnAnonymousFixture() {
+        EmailScreen screen = new EmailScreen();
+        try { screen.startDailyPlanKeepingTutorial("Main", false); Assert.fail("Email guard was bypassed"); }
+        catch (AssertionError expected) { Assert.assertTrue(expected.getMessage().contains("Fixture forbids email registration")); }
+        Assert.assertFalse(screen.registered);
+    }
+
+    @Test public void ordinarySummaryAlsoPreservesTheNoRegistrationPolicy() {
+        EmailScreen screen = new EmailScreen();
+        try { screen.startDailyPlan("Main", false); Assert.fail("Email guard was bypassed"); }
+        catch (AssertionError expected) { Assert.assertTrue(expected.getMessage().contains("Fixture forbids email registration")); }
+        Assert.assertFalse(screen.registered);
+    }
 }

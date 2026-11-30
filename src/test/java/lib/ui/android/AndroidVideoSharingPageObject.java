@@ -39,7 +39,7 @@ public final class AndroidVideoSharingPageObject extends MainPageObject implemen
     public AndroidVideoSharingPageObject(RemoteWebDriver driver) {
         this(driver, new VideoLessonPlayerPageObject(driver));
         // Playback keeps the accessibility tree busy while the controls auto-hide.
-        ((AndroidDriver) driver).setSetting("waitForIdleTimeout", 1000);
+        ((AndroidDriver) driver).setSetting("waitForIdleTimeout", Platform.getInstance().androidUiIdleTimeout());
     }
 
     AndroidVideoSharingPageObject(RemoteWebDriver driver, VideoLessonPlayerPageObject video) {

@@ -191,12 +191,20 @@ public class AndroidBookmarksPageObject extends BookmarksPageObject {
             RemoteWebElement list = (RemoteWebElement) waitForElementVisible("id:" + P + "rvBookmarks",
                     "Bookmark list is not available for scrolling", 10);
             gesture.put("elementId", list.getId());
+        } else if (isElementVisible("id:" + P + "rvQuestions")) {
+            RemoteWebElement list = (RemoteWebElement) waitForElementVisible("id:" + P + "rvQuestions",
+                    "Today list is not available for scrolling", 10);
+            gesture.put("elementId", list.getId());
+        } else if (isElementVisible("id:" + P + "rvLessonDetail")) {
+            RemoteWebElement reader = (RemoteWebElement) waitForElementVisible("id:" + P + "rvLessonDetail",
+                    "Lesson reader is not available for swiping", 10);
+            gesture.put("elementId", reader.getId());
         } else {
             Dimension size = driver.manage().window().getSize();
-            gesture.put("left", 0);
-            gesture.put("top", 0);
-            gesture.put("width", size.width);
-            gesture.put("height", size.height);
+            gesture.put("left", size.width / 10);
+            gesture.put("top", size.height / 10);
+            gesture.put("width", size.width * 8 / 10);
+            gesture.put("height", size.height * 7 / 10);
         }
         gesture.put("direction", direction); gesture.put("percent", portion);
         ((JavascriptExecutor) driver).executeScript("mobile: swipeGesture", gesture);

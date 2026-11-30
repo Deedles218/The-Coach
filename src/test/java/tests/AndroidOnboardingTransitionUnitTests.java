@@ -19,7 +19,8 @@ public class AndroidOnboardingTransitionUnitTests {
         boolean stuck;
         Screen() { super(null); }
         @Override public boolean isElementVisible(String locator) {
-            return screen.equals("slides") && locator.contains("viewPager");
+            return screen.equals("slides") && locator.contains("viewPager")
+                    || screen.equals("welcome") && locator.endsWith("/btnSignInAnonymous");
         }
         @Override public boolean isElementPresent(String locator) {
             return (screen.equals("today") && locator.endsWith("/nav_graph_daily"))
@@ -52,6 +53,16 @@ public class AndroidOnboardingTransitionUnitTests {
         Assert.assertEquals(0, screen.closePaywallsAndPopups());
         Assert.assertTrue(screen.actions.isEmpty());
     }
+    @Test public void optionalOverlayCleanupLeavesAReadyWelcomeUntouched() {
+        Screen screen = new Screen(); screen.screen = "welcome";
+        Assert.assertEquals(0, screen.closePaywallsAndPopups());
+        Assert.assertTrue(screen.actions.isEmpty());
+    }
+    @Test public void requiredOnboardingDestinationCannotBeSatisfiedByWelcome() {
+        Screen screen = new Screen(); screen.screen = "welcome"; screen.stuck = true;
+        try { screen.closePaywallsAndPopupsUntil(() -> false); Assert.fail("Required destination was ignored"); }
+        catch (TimeoutException expected) { Assert.assertTrue(expected.getMessage().contains("No next")); }
+    }
     @Test public void anUnresolvedTransitionFailsRatherThanPretendingItWasHandled() {
         Screen screen = new Screen(); screen.stuck = true;
         try { screen.closePaywallsAndPopups(); Assert.fail("Stuck transition was accepted"); }
@@ -62,5 +73,43 @@ public class AndroidOnboardingTransitionUnitTests {
         Screen screen = new Screen(); screen.screen = "slides";
         Assert.assertEquals(0, screen.closePaywallsBeforeSlides("Expected header"));
         Assert.assertTrue(screen.actions.isEmpty());
+    }
+
+    private static class NewUserScreen extends AndroidOnboardingPageObject {
+        boolean mandatoryEmail;
+        boolean registered;
+        boolean waitedForToday;
+        NewUserScreen(boolean mandatoryEmail) { super(null); this.mandatoryEmail = mandatoryEmail; }
+        @Override public int closePaywallsAndPopupsUntil(BooleanSupplier destination) { return 1; }
+        @Override public boolean isJourneySelectionVisible() { return false; }
+        @Override public boolean isRequiredEmailVisible() { return mandatoryEmail; }
+        @Override protected void confirmNewUserEmail() { registered = true; mandatoryEmail = false; }
+        @Override public void waitForToday() { waitedForToday = true; }
+    }
+
+    @Test public void anonymousFixtureRejectsMandatoryEmailBeforeRegistration() {
+        NewUserScreen screen = new NewUserScreen(true);
+        try {
+            screen.finishAnonymousNewUserJourneyToToday(java.util.Collections.emptyList(), true);
+            Assert.fail("Anonymous fixture was converted into a linked account");
+        } catch (AssertionError expected) {
+            Assert.assertTrue(expected.getMessage().contains("Anonymous fixture reached mandatory email"));
+        }
+        Assert.assertFalse(screen.registered);
+        Assert.assertFalse(screen.waitedForToday);
+    }
+
+    @Test public void ordinaryNewUserSetupStillConfirmsItsMailbox() {
+        NewUserScreen screen = new NewUserScreen(true);
+        Assert.assertEquals(1, screen.finishNewUserJourneyToToday(java.util.Collections.emptyList(), true));
+        Assert.assertTrue(screen.registered);
+        Assert.assertTrue(screen.waitedForToday);
+    }
+
+    @Test public void eligibleAnonymousFixtureReachesTodayWithoutRegistration() {
+        NewUserScreen screen = new NewUserScreen(false);
+        Assert.assertEquals(1, screen.finishAnonymousNewUserJourneyToToday(java.util.Collections.emptyList(), true));
+        Assert.assertFalse(screen.registered);
+        Assert.assertTrue(screen.waitedForToday);
     }
 }

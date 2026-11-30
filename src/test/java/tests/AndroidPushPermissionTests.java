@@ -7,8 +7,8 @@ import org.junit.*;
 
 public class AndroidPushPermissionTests extends AndroidTestCase {
     private void requireFixture() throws Exception {
-        AndroidDevice.serial();
-        Assert.assertTrue("Notification test requires Android 13+",Integer.parseInt(AndroidDevice.adb("shell","getprop","ro.build.version.sdk").trim())>=33);
+        AndroidDevice.uiSettingsSerial();
+        Assert.assertTrue("Notification test requires Android 13+",Integer.parseInt(AndroidDevice.adbForUiSettings(driver,"shell","getprop","ro.build.version.sdk").trim())>=33);
         Assert.assertTrue("Use a clean Android install and an APK",Platform.getInstance().isFreshAndroidInstallConfigured());
         Assert.assertEquals("Disable automatic permissions for push tests","false",System.getProperty("android.autoGrantPermissions"));
     }
