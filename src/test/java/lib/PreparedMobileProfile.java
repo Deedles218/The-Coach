@@ -5,7 +5,7 @@ import lib.ui.android.AndroidCoachFlowPageObject;
 import lib.ui.ios.iOSCoachFlowPageObject;
 import org.junit.Assert;
 
-/** Reuses a prepared session, or restores the configured account through ordinary login. */
+/** Verifies a prepared iOS session; Android may reuse or restore its configured account. */
 public final class PreparedMobileProfile {
     private PreparedMobileProfile() {}
 
@@ -16,7 +16,11 @@ public final class PreparedMobileProfile {
 
     public static void verifyFromToday(CoachFlowPageObject coach) {
         String email = TestData.existingProgressAccountEmail();
-        coach.ensureExistingProgressUserIsLoggedIn(email, TestData.existingProgressAccount().getOtp());
+        if (Platform.getInstance().isAndroid()) {
+            coach.ensureExistingProgressUserIsLoggedIn(email, TestData.existingProgressAccount().getOtp());
+        } else {
+            ((iOSCoachFlowPageObject) coach).dismissPreparedSessionStartupPrompts();
+        }
         coach.openToday();
         coach.openProfile();
         if (Platform.getInstance().isAndroid()) {
