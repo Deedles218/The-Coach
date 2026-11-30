@@ -52,7 +52,9 @@ public class MasterclassPageObject extends MainPageObject {
     }
 
     private String courseContent() {
-        return courseText(required("course"));
+        String locator = courseText(required("course"));
+        // Explore can display a native card with the same title after the course closes.
+        return ios ? locator.replace("xpath://*", "xpath://XCUIElementTypeWebView//*") : locator;
     }
 
     private String courseText(String value) {
@@ -347,7 +349,9 @@ public class MasterclassPageObject extends MainPageObject {
         Assert.assertNotNull("Playback time is not exposed", value);
         java.util.regex.Matcher clock = java.util.regex.Pattern.compile("(\\d+):(\\d{2})").matcher(value);
         if (clock.find()) return Integer.parseInt(clock.group(1)) * 60 + Integer.parseInt(clock.group(2));
-        java.util.regex.Matcher words = java.util.regex.Pattern.compile("(?:(\\d+) minutes?[, ]*)?(\\d+) seconds?").matcher(value);
+        // AVPlayer's surface uses localized units even when its control identifiers are English.
+        java.util.regex.Matcher words = java.util.regex.Pattern.compile(
+                "(?:(\\d+) (?:minutes?|мин)[, ]*)?(\\d+) (?:seconds?|с)(?![\\p{L}])").matcher(value);
         Assert.assertTrue("Unrecognized playback time: " + value, words.find());
         return (words.group(1) == null ? 0 : Integer.parseInt(words.group(1)) * 60) + Integer.parseInt(words.group(2));
     }

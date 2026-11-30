@@ -32,7 +32,7 @@ import java.util.Map;
  * expose a writable value.
  */
 public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
-    private static String androidId(String name) { return "id:" + APP_PACKAGE + ":id/" + name; }
+    private String androidId(String name) { return "id:" + APP_PACKAGE + ":id/" + name; }
     private static String androidText(String text) {
         return "xpath://*[@text=" + xpathLiteral(text) + "]";
     }
@@ -151,13 +151,13 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
         waitForElementNotVisible(androidId("tvEworkbook"), "PDF offer did not close", 12);
     }
 
-    private static final String APP_PACKAGE = Platform.getInstance().getAndroidAppPackage();
-    private static final String ANDROID_POST_AUTH_QUESTIONNAIRE_MARKER =
+    private final String APP_PACKAGE = Platform.getInstance().getAndroidAppPackage();
+    private final String ANDROID_POST_AUTH_QUESTIONNAIRE_MARKER =
             "id:" + APP_PACKAGE + ":id/tvAnswerNum";
     private static final String ANDROID_PERMISSION_DENY_BUTTON =
             "id:com.android.permissioncontroller:id/permission_deny_button";
 
-    static {
+    {
         TAB_TODAY = "id:" + APP_PACKAGE + ":id/nav_graph_daily";
         TAB_TODAY_SELECTED = "xpath://android.widget.FrameLayout[@resource-id='" + APP_PACKAGE + ":id/nav_graph_daily' and @selected='true']";
         TAB_EXPLORE = "id:" + APP_PACKAGE + ":id/nav_graph_explore";
@@ -234,13 +234,13 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
         ONBOARDING_BACK_BUTTON = "id:" + APP_PACKAGE + ":id/ivBackArrow";
     }
 
-    // Bind the native auth contract before another platform initializes the shared legacy fields.
-    private static final String AUTH_TODAY = TAB_TODAY;
-    private static final String AUTH_EXPLORE = TAB_EXPLORE;
-    private static final String AUTH_CONFIRMATION = OTP_CONFIRMATION_TITLE;
-    private static final String AUTH_CONFIRMATION_CLOSE = OTP_CONFIRMATION_CLOSE_BUTTON;
-    private static final String AUTH_VARIANT_ERROR = LOGIN_ACCOUNT_VARIANT_ERROR;
-    private static final String AUTH_VALIDATION_ERROR = LOGIN_VALIDATION_ERROR;
+    // Keep authentication bound to this page object's app variant.
+    private final String AUTH_TODAY = TAB_TODAY;
+    private final String AUTH_EXPLORE = TAB_EXPLORE;
+    private final String AUTH_CONFIRMATION = OTP_CONFIRMATION_TITLE;
+    private final String AUTH_CONFIRMATION_CLOSE = OTP_CONFIRMATION_CLOSE_BUTTON;
+    private final String AUTH_VARIANT_ERROR = LOGIN_ACCOUNT_VARIANT_ERROR;
+    private final String AUTH_VALIDATION_ERROR = LOGIN_VALIDATION_ERROR;
 
     public AndroidCoachFlowPageObject(RemoteWebDriver driver) {
         super(driver);

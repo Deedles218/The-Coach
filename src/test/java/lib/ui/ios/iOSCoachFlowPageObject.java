@@ -37,7 +37,8 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
     private static final String LOGIN_SHOP_INTRO =
             "xpath://XCUIElementTypeStaticText[@visible='true' and @name='Enhance your results with products from the Shop']";
     private static final String LOGIN_SUBSCRIPTION_OFFER = "xpath://XCUIElementTypeStaticText[@visible='true'"
-            + " and starts-with(@name, \"YOU'RE IN THE RIGHT PLACE\")]";
+            + " and (starts-with(@name, \"YOU'RE IN THE RIGHT PLACE\")"
+            + " or @name='Take control of your intimate health')]";
     private static final String LOGIN_SPECIAL_OFFER = "xpath://XCUIElementTypeStaticText[@visible='true'"
             + " and contains(@name,'WITH A SPECIAL OFFER')]";
     private static final int LAST_LOGIN_WALKTHROUGH_PAGE = 5;
@@ -57,7 +58,7 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
     public static final String WELCOME_LOGIN_BUTTON =
             "xpath://XCUIElementTypeButton[@name=\"I'VE ALREADY PURCHASED\" or @name='Log in']";
 
-    static {
+    {
         TAB_TODAY = "id:Today";
         TAB_TODAY_SELECTED = "xpath://XCUIElementTypeButton[@name='Today' and @value='1']";
         TAB_EXPLORE = "id:Explore";
@@ -510,6 +511,20 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
                 && (isElementVisible(PROFILE_BUTTON) || isElementVisible(PROFILE_BUTTON_FEMALE)
                     || isElementVisible(PROFILE_BUTTON_LEGACY))
                 && isElementVisible("id:DailyPlanItem");
+    }
+
+    /** Prepared-session startup never logs out, answers onboarding, or confirms a purchase. */
+    public void dismissPreparedSessionStartupPrompts() {
+        createWait(30).withMessage("Prepared iOS session did not expose its existing navigation")
+                .until(ignored -> {
+                    closeExistingAccountOffersIfPresent();
+                    closeContentPromoIfPresent();
+                    closePartnerPromoIfPresent();
+                    closeStartupPromptsIfPresent();
+                    return !isElementVisible(LOGIN_SUBSCRIPTION_OFFER)
+                            && !isElementVisible(LOGIN_SPECIAL_OFFER)
+                            && (isElementVisible(TAB_TODAY) || isElementVisible(PROFILE_SCREEN));
+                });
     }
 
     @Step("Open Profile from the existing iOS session")

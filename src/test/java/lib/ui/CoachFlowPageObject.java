@@ -50,7 +50,8 @@ abstract public class CoachFlowPageObject extends MainPageObject {
             TEST_ID_CONNECT_EMAIL_LATER = "id:connect_email_later",
             TEST_ID_LOADING = "id:loading_indicator";
 
-    protected static String
+    // Each page object owns its platform bindings, including when both drivers share a JVM.
+    protected String
             TAB_TODAY,
             TAB_TODAY_SELECTED,
             TAB_EXPLORE,
