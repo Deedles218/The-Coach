@@ -26,10 +26,11 @@ import java.util.Map;
 public class AndroidDailyPlanPageObject extends DailyPlanPageObject {
     private static final String APP_PACKAGE = Platform.getInstance().getAndroidAppPackage();
     private static final String ID_PREFIX = APP_PACKAGE + ":id/";
+    // Newer headers nest the progress label inside llProgress.
     protected static final String TODAY_PROGRAM_HEADING =
             "xpath://*[@resource-id='" + ID_PREFIX + "rvQuestions']"
                     + "//*[@resource-id='" + ID_PREFIX + "tvGroupName'"
-                    + " and ../*[@resource-id='" + ID_PREFIX + "tvPercentages']]";
+                    + " and ..//*[@resource-id='" + ID_PREFIX + "tvPercentages']]";
     protected static final String LOCKED_DAY_BALLOON =
             "xpath://*[@resource-id='" + ID_PREFIX + "balloon_text' and @text='Complete current activities to unlock the next day']";
 
