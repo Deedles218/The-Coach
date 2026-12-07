@@ -19,6 +19,7 @@ public class AndroidSelectorLayoutLocatorUnitTests {
         Screen() { super(null); }
         String list() { return LIST_QUERY; }
         String titles() { return TITLES_QUERY; }
+        String heading() { return TODAY_PROGRAM_HEADING.substring("xpath:".length()); }
     }
     private List<String> texts(String xml,String query) throws Exception {
         Object doc=DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(
@@ -52,5 +53,40 @@ public class AndroidSelectorLayoutLocatorUnitTests {
         String xml=sheet(title("Other app")).replace(prefix(),"another.app:id/");
         Assert.assertTrue(texts(xml,new Screen().titles()).isEmpty());
         Assert.assertTrue(texts(xml,new Screen().list()).isEmpty());
+    }
+
+    private String programHeader(String name, boolean nestedProgress) {
+        String progress="<android.widget.TextView resource-id='"+prefix()+"tvPercentages' text='10 %'/>";
+        if(nestedProgress) progress="<android.widget.LinearLayout resource-id='"+prefix()+"llProgress'>"
+                +progress+"</android.widget.LinearLayout>";
+        return "<android.widget.LinearLayout resource-id='"+prefix()+"vProgramSelector'>"
+                +"<android.widget.TextView resource-id='"+prefix()+"tvGroupName' text='"+name+"'/>"
+                +progress+"</android.widget.LinearLayout>";
+    }
+    private String today(String children) {
+        return "<androidx.recyclerview.widget.RecyclerView resource-id='"+prefix()+"rvQuestions'>"
+                +children+"</androidx.recyclerview.widget.RecyclerView>";
+    }
+    @Test public void programHeadingHandlesNestedProgress() throws Exception {
+        String xml="<hierarchy>"+today(programHeader("Solving Couple Fights",true))+"</hierarchy>";
+        Assert.assertEquals(Arrays.asList("Solving Couple Fights"),texts(xml,new Screen().heading()));
+    }
+    @Test public void programHeadingKeepsLegacyDirectProgress() throws Exception {
+        String xml="<hierarchy>"+today(programHeader("Last Longer",false))+"</hierarchy>";
+        Assert.assertEquals(Arrays.asList("Last Longer"),texts(xml,new Screen().heading()));
+    }
+    @Test public void programHeadingExcludesSectionTitlesAndOtherScreens() throws Exception {
+        String section="<android.widget.LinearLayout><android.widget.TextView resource-id='"
+                +prefix()+"tvGroupName' text='DAILY PRACTICE'/></android.widget.LinearLayout>";
+        String xml="<hierarchy>"+programHeader("Other screen",true)
+                +today(programHeader("Last Longer",true)+section)+"</hierarchy>";
+        Assert.assertEquals(Arrays.asList("Last Longer"),texts(xml,new Screen().heading()));
+    }
+    @Test public void programHeadingRequiresProgressInItsOwnHeader() throws Exception {
+        String xml="<hierarchy>"+today("<android.widget.LinearLayout><android.widget.TextView resource-id='"
+                +prefix()+"tvGroupName' text='Missing progress'/></android.widget.LinearLayout>"
+                +"<android.widget.LinearLayout><android.widget.TextView resource-id='"
+                +prefix()+"tvPercentages' text='10 %'/></android.widget.LinearLayout>")+"</hierarchy>";
+        Assert.assertTrue(texts(xml,new Screen().heading()).isEmpty());
     }
 }
