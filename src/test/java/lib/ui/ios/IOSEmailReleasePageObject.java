@@ -87,19 +87,55 @@ public final class IOSEmailReleasePageObject extends iOSCoachFlowPageObject impl
         openLoginFlow();
     }
 
-    private void waitForLaunchEntry() {
+    private void waitForLaunchEntry(boolean newUser) {
         waitForFirstElementPresent(new String[]{SALE_OFFER, title(), "id:RESTORE", TAB_TODAY,
-                "id:subscription_paywall", "xpath://XCUIElementTypeWebView", "id:SpecialOfferClose"},
+                "id:subscription_paywall", "xpath://XCUIElementTypeWebView", "id:SpecialOfferClose",
+                NOTIFICATION_PROMPT_TITLE, PDF_GUIDE_UPSELL_TITLE, CONTENT_PROMO_TITLE, PARTNER_PROMO_TITLE,
+                IOSMyProgramsPageObject.SELECTOR_TITLE,
+                newUser ? "id:SHOW MY JOURNEY" : null, newUser ? "id:SOUNDS GOOD" : null},
                 "iOS launch did not reach a known destination", 30);
     }
 
     public int closeOffersBeforeEmailOrDaily() {
+        return closeOffersBeforeEmailOrDaily(false);
+    }
+
+    private int closeOffersBeforeEmailOrDaily(boolean newUser) {
         int paywalls = 0;
-        do {
-            waitForLaunchEntry();
+        for (int prompt = 0; prompt < 16; prompt++) {
+            waitForLaunchEntry(newUser);
             paywalls += onboarding.closePaywallsAndPopupsUntil(() -> isElementVisible(title())
-                    || isElementVisible(WARNING) || isElementVisible(SALE_OFFER));
-        } while (closeSaleOfferIfPresent());
+                    || isElementVisible(WARNING) || isElementVisible(SALE_OFFER)
+                    || isElementVisible(IOSMyProgramsPageObject.SELECTOR_TITLE)
+                    || newUser && isNewUserJourneyVisible());
+            if (isElementVisible(title()) || isElementVisible(WARNING)) return paywalls;
+            if (closeSaleOfferIfPresent()) continue;
+            if (isElementVisible(IOSMyProgramsPageObject.SELECTOR_TITLE)) {
+                new IOSMyProgramsPageObject(driver).closeProgramSelector();
+                continue;
+            }
+            return paywalls;
+        }
+        throw new AssertionError("Startup offers or My Programs kept reopening before email or Daily");
+    }
+
+    private boolean isNewUserJourneyVisible() {
+        return isElementVisible("id:SHOW MY JOURNEY") || isElementVisible("id:SOUNDS GOOD");
+    }
+
+    /** Explicit new-user continuation only; ordinary launch/login never assigns a Main Journey. */
+    @io.qameta.allure.Step("Finish new-user programme selection without dismissing the email request")
+    public int finishNewUserOnboarding() {
+        int paywalls = closeOffersBeforeEmailOrDaily(true);
+        if (isNewUserJourneyVisible()) {
+            IOSProgramSelectionPageObject selection = new IOSProgramSelectionPageObject(driver);
+            String main = selection.showMyJourney();
+            selection.acceptRecommendation(main);
+            selection.selectOnly(java.util.Collections.emptyList());
+            selection.openSummary();
+            selection.start(main);
+            paywalls += closeOffersBeforeEmailOrDaily();
+        }
         return paywalls;
     }
 

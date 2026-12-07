@@ -36,6 +36,11 @@ public class iOSExplorePageObject extends ExplorePageObject {
             + "/XCUIElementTypeCollectionView//XCUIElementTypeOther["
             + "@name='CoachProgramDetailedManV7Card' and XCUIElementTypeImage"
             + " and XCUIElementTypeStaticText[1][normalize-space(@name)!='' or normalize-space(@label)!='']]";
+    private static final String CURRENT_DETAIL_ROOT = "//XCUIElementTypeOther[XCUIElementTypeScrollView"
+            + " and XCUIElementTypeButton[@name='ic outline chevron left' and @visible='true']"
+            + " and XCUIElementTypeButton[@name='ic outline settings' and @visible='true']]";
+    private static final String CURRENT_DETAIL_HEADER = CURRENT_DETAIL_ROOT
+            + "/XCUIElementTypeScrollView//XCUIElementTypeOther[XCUIElementTypeStaticText[3]]";
 
     private static boolean isForHer() {
         String bundle = Platform.getInstance().getIOSBundleId();
@@ -58,6 +63,11 @@ public class iOSExplorePageObject extends ExplorePageObject {
 
     public static String programTitlesLocator() {
         return "xpath:" + programTitlesXPath();
+    }
+
+    protected String programCardWithTitleLocator(String title) {
+        return "xpath:" + programCardsXPath() + "[./XCUIElementTypeStaticText[@label="
+                + org.openqa.selenium.support.ui.Quotes.escape(title) + "]]";
     }
 
     private static void configureProgramLocators() {
@@ -100,9 +110,12 @@ public class iOSExplorePageObject extends ExplorePageObject {
         COMPLETED_PROGRAMS_SECTION = "id:COMPLETED PROGRAMS";
         COMING_SOON_SECTION = "id:COMING SOON";
 
-        PROGRAM_DETAIL_TITLE = "id:NewCoachProgramHeaderView";
-        PROGRAM_DETAIL_CONTENT = "id:DailyDaySwitcherView";
-        PROGRAM_DETAIL_CLOSE_BUTTON = "id:CloseRoundBlack";
+        PROGRAM_DETAIL_TITLE = "xpath://*[@name='NewCoachProgramHeaderView'] | "
+                + CURRENT_DETAIL_HEADER + "/XCUIElementTypeStaticText[1][@visible='true' and normalize-space(@name)!='']";
+        PROGRAM_DETAIL_CONTENT = "xpath://*[@name='DailyDaySwitcherView'] | "
+                + CURRENT_DETAIL_HEADER + "/XCUIElementTypeStaticText[3][@visible='true' and string-length(normalize-space(@name))>20]";
+        PROGRAM_DETAIL_CLOSE_BUTTON = "xpath://XCUIElementTypeButton[@name='CloseRoundBlack'] | "
+                + CURRENT_DETAIL_ROOT + "/XCUIElementTypeButton[@name='ic outline chevron left' and @visible='true']";
 
         FIRST_COURSE_CARD = "xpath:(//XCUIElementTypeOther[@name='CardCourseView'])[1]";
         FIRST_COURSE_CARD_IMAGE = "xpath:(//XCUIElementTypeOther[@name='CardCourseView'])[1]//XCUIElementTypeImage[1]";
@@ -273,15 +286,15 @@ public class iOSExplorePageObject extends ExplorePageObject {
     @io.qameta.allure.Step("Check readable title and description on the Browse Programs cards")
     public void assertBrowseProgramsCardsAreReadable() {
         rewindConfiguredCatalog();
-        waitForElementVisible("id:Browse Programs", "Browse Programs is absent from the loaded Explore screen", 10);
+        waitForElementVisible(usesForHerCatalogV7() ? FIRST_PROGRAM_TITLE : "id:Browse Programs",
+                "Configured program catalog is absent from the loaded Explore screen", 10);
         String collection = programCollectionLocator(), titles = programTitlesLocator();
         iOSProgramListReader reader = new iOSProgramListReader(driver);
         reader.rewind(titles, collection);
         List<String> discovered = reader.collect(titles, collection, true);
         reader.rewind(titles, collection);
         for (String title : discovered) {
-            String target = "xpath:" + PROGRAM_CARDS + "[./XCUIElementTypeStaticText[@label="
-                    + org.openqa.selenium.support.ui.Quotes.escape(title) + "]]";
+            String target = programCardWithTitleLocator(title);
             WebElement card = reader.revealFullCard(target, collection);
             List<WebElement> fields = card.findElements(By.xpath("./XCUIElementTypeStaticText[@visible='true']"));
             Assert.assertEquals("A full program card must expose its title and description", 2, fields.size());
@@ -354,6 +367,14 @@ public class iOSExplorePageObject extends ExplorePageObject {
         }
     }
     @Override public void openQuickTipVideoAndVerifyPlayer() {
+        if (usesForHerCatalogV7()) {
+            assertConfiguredSectionsAreDisplayed();
+            assertSectionsAreAbsent(new String[]{"QUICK TIPS"});
+            io.qameta.allure.Allure.addAttachment("Quick Tips configuration contract",
+                    "The reviewed For Her v7 catalog has no Quick Tips section. "
+                            + "Configured sections and full-catalog absence were checked; video navigation is not claimed.");
+            return;
+        }
         revealConfiguredSection("Quick Tips");
         if (usesMaleProductionContract()) {
             // Production v7 routes this specific card to coach_lesson, not a video.
@@ -449,7 +470,7 @@ public class iOSExplorePageObject extends ExplorePageObject {
             waitForElementVisible(EXPLORE_HEADING, "Video did not return to Explore", 15);
             return;
         }
-        String[] closeControls = new String[]{"id:navBarRoundBack", "id:CloseRoundBlack",
+        String[] closeControls = new String[]{PROGRAM_DETAIL_CLOSE_BUTTON, "id:navBarRoundBack", "id:CloseRoundBlack",
                 "id:navBarRoundClose", "id:ic_outline_close", "id:ProgramCloseButtonIcon",
                 "id:ic outline close"};
         boolean closable = false;

@@ -226,6 +226,73 @@ public class BookmarksEvidenceUnitTests {
         Files.write(capture, body.getBytes(StandardCharsets.UTF_8));
     }
 
+    @Test
+    public void explicitModernWorkoutIsIosOnlyAndCannotMatchLegacyOrAmbiguousTypes() throws Exception {
+        String oldPlatform = System.getProperty("platform");
+        Path capture = Files.createTempFile("bookmarks-modern-kegel", ".json");
+        try {
+            System.setProperty("platform", "ios");
+            writeKegelCapture(capture, "\"kegel_workout\":{\"workout_id\":\"modern\"}");
+            Assert.assertEquals("kegel_workout", BookmarksEvidence.readKegelCard(
+                    capture.toString(), "Workout", "kegel_workout").linkType);
+            assertIncorrectKegelCapture(capture, "kegel", "Expected link_type.kegel");
+            writeKegelCapture(capture, "\"kegel_workout\":{\"workout_id\":\"modern\"},\"kegel\":{\"workout_id\":\"classic\"}");
+            assertIncorrectKegelCapture(capture, "kegel_workout", "second workout type");
+            System.setProperty("platform", "android");
+            writeKegelCapture(capture, "\"kegel_workout\":{\"workout_id\":\"modern\"}");
+            assertIncorrectKegelCapture(capture, "kegel_workout", "Unsupported workout type");
+        } finally {
+            restore("platform", oldPlatform);
+            Files.deleteIfExists(capture);
+        }
+    }
+
+    @Test
+    public void flatKegelDayLabelPreservesBothPlatformContracts() throws Exception {
+        String oldPlatform = System.getProperty("platform");
+        Path capture = Files.createTempFile("bookmarks-flat-kegel", ".json");
+        try {
+            for (String platform : new String[]{"ios", "android"}) {
+                System.setProperty("platform", platform);
+                for (String remaining : new String[]{"", ",\"show_remaining_days\":true", ",\"show_remaining_days\":false"}) {
+                    String body = "{\"program_section\":{\"headline\":\"Kegel Journey\",\"section_id\":\"kegel_journey\","
+                            + "\"day_in_program\":6,\"total_days\":60,\"module_program\":false" + remaining + ",\"questions\":["
+                            + "{\"headline\":\"Workout\",\"name\":\"workout-card\",\"link_type\":{\"kegel\":{\"workout_id\":\"classic\"}}}]}}";
+                    Files.write(capture, body.getBytes(StandardCharsets.UTF_8));
+                    BookmarksEvidence.KegelDailyPlanCard card = BookmarksEvidence.readKegelCard(capture.toString(), "Workout", "kegel");
+                    Assert.assertEquals("ios".equals(platform) && !remaining.endsWith("false") ? "Day 6 of 60" : "Day 6", card.dayLabel);
+                    Assert.assertNull(card.position);
+                    Assert.assertEquals(6, card.catalogDay);
+                }
+            }
+        } finally {
+            restore("platform", oldPlatform);
+            Files.deleteIfExists(capture);
+        }
+    }
+
+    @Test
+    public void iosFlatKegelRequiresAnActualPositiveTotal() throws Exception {
+        String oldPlatform = System.getProperty("platform");
+        Path capture = Files.createTempFile("bookmarks-flat-kegel-missing-total", ".json");
+        try {
+            System.setProperty("platform", "ios");
+            writeKegelCapture(capture, "\"kegel\":{\"workout_id\":\"classic\"}");
+            String body = new String(Files.readAllBytes(capture), StandardCharsets.UTF_8)
+                    .replace("\"module_program\":true", "\"module_program\":false");
+            Files.write(capture, body.getBytes(StandardCharsets.UTF_8));
+            try {
+                BookmarksEvidence.readKegelCard(capture.toString(), "Workout", "kegel");
+                Assert.fail("A missing total must not be invented");
+            } catch (AssertionError expected) {
+                Assert.assertTrue(expected.getMessage().contains("must be numeric"));
+            }
+        } finally {
+            restore("platform", oldPlatform);
+            Files.deleteIfExists(capture);
+        }
+    }
+
     private void assertIncorrectKegelCapture(Path capture, String type, String message) throws Exception {
         try {
             BookmarksEvidence.readKegelCard(capture.toString(), "Workout", type);

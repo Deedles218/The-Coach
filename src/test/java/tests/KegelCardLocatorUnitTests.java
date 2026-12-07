@@ -13,6 +13,11 @@ import java.nio.charset.StandardCharsets;
 
 /** Observed collection layout: the same headline can exist in Practice and Catch-Up. */
 public class KegelCardLocatorUnitTests {
+    private static class DailyLocators extends iOSDailyPlanPageObject {
+        DailyLocators() { super(null); }
+        String kegel() { return KEGEL_DAILY_PLAN_TITLE; }
+    }
+
     private static String header(String label) {
         return "<XCUIElementTypeCell><XCUIElementTypeStaticText name='TitleBlock.Title' label='" + label + "'/></XCUIElementTypeCell>";
     }
@@ -54,5 +59,70 @@ public class KegelCardLocatorUnitTests {
                 "<XCUIElementTypeImage name='dailyCompletedCheckmarkWoman' visible='true'/></XCUIElementTypeOther>");
         Assert.assertEquals(1, count(header("DAILY PRACTICE") + completed + card(),
                 iOSDailyPlanPageObject.unfinishedDailyPracticeCardLocator("Resistance Kegel Training")));
+    }
+
+    @Test public void regularKegelIsRecognizedOnlyInDailyPractice() throws Exception {
+        String regular = card().replace("Resistance Kegel Training", "Regular Kegel")
+                .replace("name='Regular Kegel'", "name='Regular Kegel' visible='true'");
+        Assert.assertEquals(1, count(header("DAILY LESSONS") + regular + header("DAILY PRACTICE")
+                + regular + header("TO CATCH-UP") + regular, new DailyLocators().kegel()));
+    }
+
+    private String customCard(String title, boolean visible) {
+        return "<XCUIElementTypeCell><XCUIElementTypeOther name='DailyPlanItem'>"
+                + "<XCUIElementTypeStaticText name='" + title + "' visible='" + visible + "'/>"
+                + "<XCUIElementTypeStaticText name='Daily exercise' visible='true'/>"
+                + "</XCUIElementTypeOther></XCUIElementTypeCell>";
+    }
+
+    @Test public void customMorningAndEveningAreRecognizedInDailyPractice() throws Exception {
+        Assert.assertEquals(2, count(header("DAILY PRACTICE")
+                + customCard("Custom Kegel (Morning)", true) + customCard("Custom Kegel (Evening)", true),
+                iOSDailyPlanPageObject.customKegelDailyPlanTitleLocator()));
+    }
+
+    @Test public void customLessonAndCatchUpTwinsCannotBecomeDailyWorkouts() throws Exception {
+        String card = customCard("Custom Kegel (Morning)", true);
+        Assert.assertEquals(1, count(header("DAILY LESSONS") + card + header("DAILY PRACTICE") + card
+                + header("TO CATCH-UP") + card, iOSDailyPlanPageObject.customKegelDailyPlanTitleLocator()));
+    }
+
+    @Test public void hiddenCustomCardsAndUnrelatedKegelNamesAreExcluded() throws Exception {
+        Assert.assertEquals(0, count(header("DAILY PRACTICE") + customCard("Custom Kegel (Morning)", false)
+                + customCard("Custom Kegel (Morning) Guide", true) + card(),
+                iOSDailyPlanPageObject.customKegelDailyPlanTitleLocator()));
+    }
+
+    @Test public void hiddenRegularCardsAndUnrelatedTitlesCannotBecomeKegelWorkouts() throws Exception {
+        String hidden = card().replace("Resistance Kegel Training", "Regular Kegel")
+                .replace("name='Regular Kegel'", "name='Regular Kegel' visible='false'");
+        String unrelated = hidden.replace("name='Regular Kegel'", "name='Regular Kegel Guide'")
+                .replace("visible='false'", "visible='true'");
+        Assert.assertEquals(0, count(header("DAILY PRACTICE") + hidden + unrelated,
+                new DailyLocators().kegel()));
+    }
+
+    @Test public void morningAndEveningWorkoutNamesRemainSupported() throws Exception {
+        for (String title : new String[]{"Morning Kegel Workout", "Evening Kegel Workout"}) {
+            Assert.assertEquals(title, 1, count("<XCUIElementTypeStaticText name='" + title
+                    + "' visible='true'/>", new DailyLocators().kegel()));
+        }
+    }
+
+    @Test public void dailyKegelCardCannotImpersonateTheWorkoutStartScreen() throws Exception {
+        Assert.assertEquals(0, count("<XCUIElementTypeOther name='DailyPlanItem'>"
+                        + "<XCUIElementTypeStaticText name='Regular Kegel' visible='true'/></XCUIElementTypeOther>",
+                iOSDailyPlanPageObject.kegelStartTitleLocator()));
+    }
+
+    @Test public void regularAndCustomStartHeadersRequireTheWorkoutStructure() throws Exception {
+        for (String title : new String[]{"Custom Kegel Workout", "Regular Kegel (Level 2)"}) {
+            String content = "<XCUIElementTypeStaticText name='" + title + "' visible='true'/>"
+                    + "<XCUIElementTypeOther name='Description'/>"
+                    + "<XCUIElementTypeOther name='KegelStartExerciseView'/>";
+            Assert.assertEquals(1, count(content, iOSDailyPlanPageObject.kegelStartTitleLocator()));
+            Assert.assertEquals(0, count(content.replace("name='Description'", "name='Unrelated'"),
+                    iOSDailyPlanPageObject.kegelStartTitleLocator()));
+        }
     }
 }

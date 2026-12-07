@@ -96,7 +96,7 @@ public class IOSEmailReleaseRegression extends EmailReleaseRegression {
     @Override protected void finishOnboarding(boolean requirePaywall) {
         onboarding.selectGoal(goal);
         onboarding.completeQuestionnaire();
-        int closed = screen.closeOffersBeforeEmailOrDaily();
+        int closed = screen.finishNewUserOnboarding();
         if (requirePaywall) Assert.assertTrue("Onboarding did not pass through a paywall", closed > 0);
     }
 

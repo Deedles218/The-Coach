@@ -115,12 +115,35 @@ Include `program_section.section_id` and the global `day_in_program` alongside m
 After UI selection, `read_bookmarks_kegel.py` verifies the installed build and current SDK UID against
 `COACH_EXPECTED_ACCOUNT_UID`, then checks the configured account email and Premium status through
 read-only `/user/` evidence. A fresh authenticated catalog GET must match the program, global day,
-visible day label, unique title, card ID and legacy link type before the UI assertions continue.
+visible day label, unique title, card ID and configured link type before the UI assertions continue.
 This is catalog corroboration, not captured app traffic. It uses the existing iOS session readers;
 Android supports the reviewed rooted Him emulator or an explicitly APK-bound preprod debug package.
 No fixture, installation, account, subscription or progress is modified by this evidence reader.
 
-The iOS scenario checks the workout overview, an exercise instruction, stretching screens when enabled, the active and paused player, and the player info sheet. It uses Quit and compares the workout completion marker and program progress after exit, then restores the original program/day selection. Run `tests.BookmarksTests#kegelAndKegelSportCannotBeBookmarked` on the prepared iOS Him fixture.
+For current iOS Kegel cards whose actual type is `kegel_workout`, explicitly set
+`COACH_BOOKMARKS_KEGEL_LINK_TYPE=kegel_workout` / `coach.bookmarks.kegelLinkType`.
+The default remains `kegel`; Android retains its existing `kegel`/`kegel_sport`
+contract. The capture and fresh catalogue must agree on the exact type: modern
+and legacy types cannot substitute for one another or coexist on the same card.
+If the workout overview title differs from its Today card, configure its observed
+title in `COACH_BOOKMARKS_KEGEL_WORKOUT_TITLE` / `coach.bookmarks.kegelWorkoutTitle`.
+
+The regular Kegel path checks the workout overview, an exercise instruction,
+stretching screens when enabled, the active and paused player, and the player
+info sheet. It uses Quit and compares the workout completion marker and program
+progress after exit, then restores the original program/day selection.
+
+For the iOS Pilates variant, use the actual incomplete Pilates card from Kegel
+Journey and its actual `kegel_sport` capture. Set
+`COACH_BOOKMARKS_KEGEL_SPORT_WORKOUT_TITLE` / `coach.bookmarks.kegelSportWorkoutTitle`
+to the observed overview title (Her 3645: `Pelvic Floor Pilates`; Today card:
+`Pelvic Pilates`). This explicitly selects the TrackSport adapter. It checks the
+overview, first exercise instruction, active and paused player, and unfinished
+exit confirmation for bookmark absence, then uses LEAVE without completing the
+workout. Regular Kegel keeps its Info assertion; Pilates has its own instruction
+screen. Existing sport fixtures without this option retain their original flow.
+Run the existing `tests.BookmarksTests#kegelAndKegelSportCannotBeBookmarked`
+method on either prepared iOS variant; the method name and Jira key are retained.
 
 COA-9659 can use another UI-verified incomplete lesson on the chosen account: set `COACH_BOOKMARKS_COMPLETION_LESSON_TITLE` / `coach.bookmarks.completionLessonTitle` together with `COACH_BOOKMARKS_COMPLETION_LESSON_SAVED_SLIDE_TEXT` / `coach.bookmarks.completionLessonSavedSlideText`. Both are scoped to this completion test; the other Bookmarks cases keep their ordinary lesson fixture. If the chosen lesson requires a final answer, supply its exact visible text through `COACH_BOOKMARKS_COMPLETION_ANSWER` / `coach.bookmarks.completionAnswer`. A custom lesson does not inherit the ordinary lesson's answer. When no custom title is supplied, the existing lesson, saved-slide and answer configuration remains supported.
 

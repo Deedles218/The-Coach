@@ -21,6 +21,7 @@ import org.openqa.selenium.support.ui.Quotes;
 import io.qameta.allure.Allure;
 import io.qameta.allure.Step;
 import lib.TestData;
+import lib.RestoringTestAction;
 
 public class iOSDailyPlanPageObject extends DailyPlanPageObject {
     private static final String POSTPONED_IMAGE = "@name='ItemMovedForward' or @name='MovedItemForwardWoman'";
@@ -84,10 +85,12 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
 
         DAILY_PRACTICE_TITLE = "xpath://XCUIElementTypeStaticText[@label='DAILY PRACTICE']";
         FIRST_PRACTICE_TITLE = "xpath://XCUIElementTypeStaticText[@name='Unlock Your Pelvic Floor' or @name='Pelvic Floor Assessment' or @name='Your First Kegel Workout' or @name='Finding Pelvic Floor' or @name='Morning Kegel Workout' or @name='Mindful Eating']"
-                + " | " + SOLO_PRACTICE_TITLE;
+                + " | " + SOLO_PRACTICE_TITLE + " | " + customKegelDailyPlanTitleLocator().substring(6);
         FIRST_PRACTICE_TYPE = "xpath://XCUIElementTypeStaticText[@name='Guide' or @name='Daily workout' or contains(@name, 'day in total') or contains(@name, 'days in total') "
                 + "or (@name='Level 1' and ancestor::XCUIElementTypeOther[@name='DailyPlanItem'][.//XCUIElementTypeStaticText[@name='Mindful Eating']])]"
-                + " | " + SOLO_PRACTICE_TITLE + "/following-sibling::XCUIElementTypeOther//XCUIElementTypeStaticText[@name='Solo Practice' or @name='Practice']";
+                + " | " + SOLO_PRACTICE_TITLE + "/following-sibling::XCUIElementTypeOther//XCUIElementTypeStaticText[@name='Solo Practice' or @name='Practice']"
+                + " | " + customKegelDailyPlanTitleLocator().substring(6)
+                + "/ancestor::XCUIElementTypeOther[@name='DailyPlanItem']//XCUIElementTypeStaticText[@name='Daily exercise' and @visible='true']";
         CUSTOMIZATION_CATCH_UP_SECTION = "xpath://XCUIElementTypeStaticText[@name='TitleBlock.Title' and @label='TO CATCH-UP' and @visible='true']";
         CUSTOMIZATION_CATCH_UP_CARD = "id:daily_plan_catch_up_card";
         CUSTOMIZATION_POSTPONED_ICON = "xpath://XCUIElementTypeImage[(" + POSTPONED_IMAGE + ") and @visible='true']";
@@ -100,8 +103,11 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
         PRACTICE_SCREEN_EXERCISES_TITLE = "xpath://XCUIElementTypeStaticText[@label='EXERCISES' or @name='EXERCISES' or contains(@name, 'ADVANCED')]";
         PRACTICE_SCREEN_START_BUTTON = "xpath://XCUIElementTypeButton[@name='START WORKOUT' and @visible='true']";
         PRACTICE_SCREEN_CLOSE_BUTTON = "id:ProgramCloseButtonIcon";
-        KEGEL_DAILY_PLAN_TITLE = "xpath://XCUIElementTypeStaticText[contains(@name, 'Kegel Workout') and @visible='true']";
-        KEGEL_START_SCREEN_TITLE = "xpath://XCUIElementTypeStaticText[contains(@name, 'Kegel') and @visible='true']";
+        KEGEL_DAILY_PLAN_TITLE = "xpath://XCUIElementTypeStaticText[contains(@name, 'Kegel Workout') and @visible='true']"
+                + " | " + customKegelDailyPlanTitleLocator().substring(6)
+                + " | " + dailyPlanCardLocator("DAILY PRACTICE", "Regular Kegel").substring("xpath:".length())
+                + "//XCUIElementTypeStaticText[@name='Regular Kegel' and @visible='true']";
+        KEGEL_START_SCREEN_TITLE = kegelStartTitleLocator();
         KEGEL_START_SCREEN_DESCRIPTION = "xpath://XCUIElementTypeOther[@name='Description']//XCUIElementTypeStaticText[@visible='true']";
         KEGEL_START_SCREEN_LEVEL = "xpath://XCUIElementTypeStaticText[contains(@name, 'Kegel') and contains(@name, 'Level') and @visible='true']";
         KEGEL_START_SCREEN_DURATION = "xpath://XCUIElementTypeStaticText[@name='Duration:' and @visible='true']";
@@ -110,7 +116,8 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
         KEGEL_START_SCREEN_INTENSITY_VALUE = "xpath://XCUIElementTypeStaticText[@name='Intensity:']/following-sibling::XCUIElementTypeStaticText[1]";
         KEGEL_START_SCREEN_STRETCHING_TITLE = "xpath://XCUIElementTypeStaticText[contains(@name, 'Stretching PF') and @visible='true']";
         KEGEL_START_SCREEN_STRETCHING_DESCRIPTION = "xpath://XCUIElementTypeStaticText[contains(@name, 'Helps relax the right muscles') and @visible='true']";
-        KEGEL_START_SCREEN_EXERCISE_TITLE = "xpath://XCUIElementTypeStaticText[(contains(@name, 'Stretching') or @name='Squeeze') and @visible='true']";
+        KEGEL_START_SCREEN_EXERCISE_TITLE = "xpath://XCUIElementTypeStaticText[(contains(@name, 'Stretching') or @name='Squeeze') and @visible='true']"
+                + " | //XCUIElementTypeOther[@name='KegelStartExerciseView']//XCUIElementTypeStaticText[@visible='true' and normalize-space(@name)!='']";
         KEGEL_START_SCREEN_EXERCISE_ITEMS = "xpath://XCUIElementTypeOther[@name='KegelStartExerciseView']";
         KEGEL_START_SCREEN_EXERCISE_METADATA = "xpath://XCUIElementTypeStaticText[contains(@name, 'SEC')]";
         KEGEL_START_SCREEN_FIRST_EXERCISE = "xpath:(//XCUIElementTypeOther[@name='KegelStartExerciseView' and @visible='true'])[1]";
@@ -190,6 +197,22 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
         return "xpath://XCUIElementTypeStaticText[@name='Duration:' and @visible='true']"
                 + "/following-sibling::XCUIElementTypeStaticText[1][@visible='true'"
                 + " and (contains(@name,'min') or contains(@name,'sec'))]";
+    }
+
+    public static String customKegelDailyPlanTitleLocator() {
+        return "xpath://XCUIElementTypeOther[@name='DailyPlanItem'"
+                + " and ancestor::XCUIElementTypeCell/preceding-sibling::XCUIElementTypeCell"
+                + "[.//XCUIElementTypeStaticText[@name='TitleBlock.Title']][1]"
+                + "//XCUIElementTypeStaticText[@label='DAILY PRACTICE']]"
+                + "//XCUIElementTypeStaticText[@visible='true' and "
+                + "(@name='Custom Kegel (Morning)' or @name='Custom Kegel (Evening)')]";
+    }
+
+    /** A Today card or instruction title cannot impersonate the workout start page. */
+    public static String kegelStartTitleLocator() {
+        return "xpath://XCUIElementTypeCollectionView[.//XCUIElementTypeOther[@name='Description']"
+                + " and .//XCUIElementTypeOther[@name='KegelStartExerciseView']]"
+                + "//XCUIElementTypeStaticText[contains(@name,'Kegel') and @visible='true']";
     }
 
     public static String lessonExitConfirmationLocator() {
@@ -310,6 +333,22 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
                 + "@name='Contract' or starts-with(@name,'Contract ') or @name='Rest' or @name='Waves' or @name='Squeeze')]";
     }
 
+    /** A reported-visible carousel preview can still extend beyond the physical screen. */
+    public void selectKegelPlayerExercise(String observedControl) {
+        boolean resumePlayback = isElementVisible(KEGEL_PLAYER_PAUSE_BUTTON);
+        if (resumePlayback) pauseKegelExercise();
+        String title = getElementAccessibleName(waitForElementVisible(observedControl,
+                "Configured Kegel exercise is absent from the player", 10));
+        Assert.assertFalse("Configured Kegel exercise has no accessible title", title.trim().isEmpty());
+        String collection = "xpath:" + PLAYER_CONTAINER + "/XCUIElementTypeCollectionView[XCUIElementTypeCell]";
+        String cell = "xpath:" + PLAYER_CONTAINER + "/XCUIElementTypeCollectionView/XCUIElementTypeCell["
+                + "XCUIElementTypeStaticText[@name=" + org.openqa.selenium.support.ui.Quotes.escape(title) + "]]";
+        new iOSProgramListReader(driver).revealFullCard(cell, collection);
+        new iOSCoachFlowPageObject(driver).tapHittableControl(new String[]{cell},
+                "Configured Kegel exercise is not hittable within its carousel", 10);
+        if (resumePlayback && isElementVisible(KEGEL_PLAYER_PLAY_BUTTON)) resumeKegelExercise();
+    }
+
     public static String kegelPlayerWorkoutPhaseLocator() {
         return "xpath:" + PLAYER_CONTAINER + "/XCUIElementTypeCollectionView/XCUIElementTypeCell"
                 + "/XCUIElementTypeStaticText[@visible='true' and (@name='SQUEEZE' or @name='WAVES'"
@@ -360,6 +399,33 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
                 "Kegel player Rest phase control is not displayed", 10);
         waitForElementPresent(kegelPlayerWorkoutPhaseLocator(),
                 "Kegel player workout phase control is not displayed", 10);
+    }
+
+    @Override
+    public void pressAllKegelPlayerControls() {
+        waitForFirstElementPresent(new String[]{TEST_ID_PLAYER_SOUND_ON, TEST_ID_PLAYER_SOUND_OFF,
+                        KEGEL_PLAYER_UNMUTE_BUTTON, KEGEL_PLAYER_MUTE_BUTTON},
+                "Cannot capture the initial iOS Kegel sound setting", 10);
+        waitForFirstElementPresent(new String[]{TEST_ID_PLAYER_VIBRATION_ON, TEST_ID_PLAYER_VIBRATION_OFF,
+                        KEGEL_PLAYER_VIBRATION_ON_BUTTON, KEGEL_PLAYER_VIBRATION_OFF_BUTTON},
+                "Cannot capture the initial iOS Kegel vibration setting", 10);
+        boolean sound = isElementVisible(TEST_ID_PLAYER_SOUND_ON) || isElementVisible(KEGEL_PLAYER_UNMUTE_BUTTON);
+        boolean muted = isElementVisible(TEST_ID_PLAYER_SOUND_OFF) || isElementVisible(KEGEL_PLAYER_MUTE_BUTTON);
+        boolean vibration = isElementVisible(TEST_ID_PLAYER_VIBRATION_ON) || isElementVisible(KEGEL_PLAYER_VIBRATION_ON_BUTTON);
+        boolean silent = isElementVisible(TEST_ID_PLAYER_VIBRATION_OFF) || isElementVisible(KEGEL_PLAYER_VIBRATION_OFF_BUTTON);
+        Assert.assertTrue("Initial iOS Kegel sound setting is ambiguous", sound != muted);
+        Assert.assertTrue("Initial iOS Kegel vibration setting is ambiguous", vibration != silent);
+        Allure.addAttachment("Initial iOS Kegel player preferences", "sound=" + sound + "; vibration=" + vibration);
+        try {
+            RestoringTestAction.run(super::pressAllKegelPlayerControls,
+                    () -> RestoringTestAction.run(this::closeKegelPlayerInstructionsIfPresent,
+                            () -> RestoringTestAction.run(() -> setKegelPlayerSoundEnabled(sound),
+                                    () -> setKegelPlayerVibrationEnabled(vibration))));
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new IllegalStateException("Cannot restore iOS Kegel player preferences", failure);
+        }
     }
 
     public static String dailyPlanCardLocator(String section, String title) {
@@ -581,21 +647,32 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
     @Override
     public void openProgramSelector() {
         try {
-            super.openProgramSelector();
+            new IOSMyProgramsPageObject(driver).openCompatibleProgramSelector();
         } catch (org.openqa.selenium.TimeoutException timeout) {
             if (!new iOSCoachFlowPageObject(driver).returnFromExternalAppIfVisible()) throw timeout;
-            if (!isElementVisible(SELECTOR_CARDS)) super.openProgramSelector();
+            if (!isElementVisible(SELECTOR_CARDS) && !isElementVisible(IOSMyProgramsPageObject.SELECTOR_TITLE)) {
+                new IOSMyProgramsPageObject(driver).openCompatibleProgramSelector();
+            }
         }
-        selectorTop = waitForElementPresent(SELECTOR_CARDS, "Program selector cards did not appear", 10).getRect().y;
+        if (!isElementVisible(IOSMyProgramsPageObject.SELECTOR_TITLE)) {
+            selectorTop = waitForElementPresent(SELECTOR_CARDS, "Program selector cards did not appear", 10).getRect().y;
+        }
     }
 
     @Override
     public List<String> getProgramNamesFromSelector() {
+        if (isElementVisible(IOSMyProgramsPageObject.SELECTOR_TITLE)) {
+            return new IOSMyProgramsPageObject(driver).getSavedProgramNames();
+        }
         return new iOSProgramListReader(driver).collect(SELECTOR_TITLES, SELECTOR_COLLECTION, false);
     }
 
     @Override
     public void closeProgramSelector() {
+        if (isElementVisible(IOSMyProgramsPageObject.SELECTOR_TITLE)) {
+            new IOSMyProgramsPageObject(driver).closeProgramSelector();
+            return;
+        }
         Map<String,Object> tap = new HashMap<String,Object>();
         tap.put("x", driver.manage().window().getSize().getWidth() / 2);
         tap.put("y", Math.max(20, selectorTop - 50));

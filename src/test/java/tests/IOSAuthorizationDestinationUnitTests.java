@@ -11,6 +11,7 @@ import org.junit.Test;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.TimeoutException;
 import org.openqa.selenium.remote.RemoteWebDriver;
+import org.openqa.selenium.remote.RemoteWebElement;
 import org.openqa.selenium.support.ui.WebDriverWait;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -35,10 +36,18 @@ public class IOSAuthorizationDestinationUnitTests {
         boolean email;
         boolean welcome;
         boolean tabsOnly;
+        boolean profile;
+        boolean matchingNickname = true;
+        boolean anonymousProfile;
+        boolean todayReady = true;
+        int todayActions;
+        String typedEmail;
         String selectedGoal;
         boolean unexpectedQuestionnaire;
         boolean programIntro;
         boolean introClosed;
+        boolean discoveryHint;
+        boolean discoveryClosed;
         int walkthroughPage;
         boolean shopIntro = true;
         final List<Integer> walkthroughActions = new ArrayList<>();
@@ -59,6 +68,7 @@ public class IOSAuthorizationDestinationUnitTests {
             return null;
         }
         @Override public boolean isElementVisible(String locator) {
+            if ("id:Tap to explore more programs".equals(locator)) return discoveryHint;
             if (locator.contains("Introducing your main program:")) return programIntro;
             if (locator.contains("YOU'RE IN THE RIGHT PLACE") || "id:RESTORE".equals(locator)) return offerPage == 1;
             if (locator.contains("WITH A SPECIAL OFFER")) return offerPage == 2;
@@ -71,9 +81,28 @@ public class IOSAuthorizationDestinationUnitTests {
             if (OTP_SCREEN_TITLE.equals(locator)) return otp;
             if (LOGIN_SCREEN_TITLE.equals(locator)) return email;
             if (START_SCREEN_TITLE.equals(locator)) return welcome;
+            if (PROFILE_SCREEN.equals(locator) || PROFILE_ACCOUNT_SETTINGS_BUTTON.equals(locator)) return profile;
+            if ("id:CONNECT".equals(locator) || "id:CONFIRM".equals(locator)) return profile && anonymousProfile;
+            if ("xpath://XCUIElementTypeStaticText[@name=\"fixture\"]".equals(locator)) return profile && matchingNickname;
             if (TAB_TODAY.equals(locator)) return !unavailable;
             return !unavailable && !tabsOnly && offerPage == 0 && (PROFILE_BUTTON_LEGACY.equals(locator)
                     || "id:DailyPlanItem".equals(locator));
+        }
+        @Override public WebElement waitForFirstElementEnabled(String[] locators, String message, long timeout) {
+            Assert.assertTrue(Arrays.asList(locators).contains(LOGIN_EMAIL_INPUT));
+            return new RemoteWebElement() {
+                @Override public void click() { }
+                @Override public void clear() { typedEmail = null; }
+                @Override public void sendKeys(CharSequence... values) { typedEmail = values[0].toString(); }
+                @Override public String getAttribute(String name) { return "value".equals(name) ? typedEmail : "true"; }
+            };
+        }
+        @Override public void hideKeyboardIfPossible() { }
+        @Override public void openToday() {
+            Assert.assertTrue("Only the authenticated Profile branch opens Today here", profile);
+            todayActions++;
+            profile = false;
+            unavailable = !todayReady;
         }
         @Override protected void completePostLoginGoals(String goal) {
             new iOSOnboardingPageObject(null) {
@@ -92,6 +121,14 @@ public class IOSAuthorizationDestinationUnitTests {
             return null;
         }
         @Override public WebElement waitForElementAndClick(String locator, String message, long timeout) {
+            if (locator.contains("Tap to explore more programs")) {
+                Assert.assertTrue(discoveryHint);
+                Assert.assertTrue(locator.contains("/../XCUIElementTypeButton[@name='OK' and @visible='true']"));
+                discoveryHint = false;
+                discoveryClosed = true;
+                tabsOnly = false;
+                return null;
+            }
             if ("id:ic_outline_close".equals(locator) || "id:SpecialOfferClose".equals(locator)) {
                 Assert.assertEquals(offerPage == 1 ? "id:ic_outline_close" : "id:SpecialOfferClose", locator);
                 offerActions.add(locator);
@@ -151,6 +188,35 @@ public class IOSAuthorizationDestinationUnitTests {
         Flow flow = new Flow();
         flow.waitForAuthorizedDashboard();
         Assert.assertFalse(flow.introClosed);
+    }
+
+    @Test public void existingAccountPreparationClosesTheIdentifiedDiscoveryHintBeforeWaitingForToday() {
+        Flow flow = new Flow();
+        flow.discoveryHint = true;
+        flow.tabsOnly = true;
+        flow.ensureExistingProgressUserIsLoggedIn("fixture@example.invalid", "test-code");
+        Assert.assertTrue(flow.discoveryClosed);
+        Assert.assertFalse(flow.discoveryHint);
+    }
+
+    @Test public void directAuthorizationLeavesTheDiscoveryHintForItsOwnScenario() {
+        Flow flow = new Flow();
+        flow.discoveryHint = true;
+        flow.tabsOnly = true;
+        try { flow.waitForAuthorizedDashboard(); Assert.fail("The tour must not substitute for loaded Today"); }
+        catch (TimeoutException expected) {
+            Assert.assertTrue(flow.discoveryHint);
+            Assert.assertFalse(flow.discoveryClosed);
+        }
+    }
+
+    @Test public void dismissingTheDiscoveryHintStillRequiresLoadedDashboardContent() {
+        Flow flow = new Flow();
+        flow.discoveryHint = true;
+        flow.unavailable = true;
+        try { flow.ensureExistingProgressUserIsLoggedIn("fixture@example.invalid", "test-code");
+            Assert.fail("Closing an overlay cannot prove the dashboard loaded"); }
+        catch (TimeoutException expected) { Assert.assertTrue(flow.discoveryClosed); }
     }
     @Test public void knownLoginWalkthroughAdvancesThroughTheFinalPageInOrder() {
         Flow flow = new Flow();
@@ -224,6 +290,61 @@ public class IOSAuthorizationDestinationUnitTests {
     @Test(expected = TimeoutException.class) public void persistentTabsNeedLoadedDashboardContent() {
         Flow flow = new Flow();
         flow.tabsOnly = true;
+        flow.waitForAuthorizedDashboard();
+    }
+
+    private Flow profileAfterTypedEmail() {
+        Flow flow = new Flow();
+        flow.typeLoginEmail("fixture@example.invalid");
+        flow.profile = true;
+        flow.unavailable = true;
+        return flow;
+    }
+
+    @Test public void requestedConfirmedProfileReturnsToLoadedToday() {
+        Flow flow = profileAfterTypedEmail();
+        flow.waitForAuthorizedDashboard();
+        Assert.assertEquals(1, flow.todayActions);
+        Assert.assertFalse(flow.profile);
+        Assert.assertFalse(flow.unavailable);
+    }
+
+    @Test(expected = TimeoutException.class) public void anotherProfilesNicknameCannotCompleteLogin() {
+        Flow flow = profileAfterTypedEmail();
+        flow.matchingNickname = false;
+        flow.waitForAuthorizedDashboard();
+    }
+
+    @Test(expected = TimeoutException.class) public void anonymousOrUnconfirmedProfileCannotCompleteLogin() {
+        Flow flow = profileAfterTypedEmail();
+        flow.anonymousProfile = true;
+        flow.waitForAuthorizedDashboard();
+    }
+
+    @Test(expected = TimeoutException.class) public void profileWithoutRequestedEmailIsNotAccepted() {
+        Flow flow = new Flow();
+        flow.profile = true;
+        flow.unavailable = true;
+        flow.waitForAuthorizedDashboard();
+    }
+
+    @Test(expected = TimeoutException.class) public void invalidEmailCannotAuthorizeAnExistingProfile() {
+        Flow flow = new Flow();
+        flow.typeLoginEmail("fixture");
+        flow.profile = true;
+        flow.unavailable = true;
+        flow.waitForAuthorizedDashboard();
+    }
+
+    @Test(expected = TimeoutException.class) public void requestedProfileBehindOtpIsNotAccepted() {
+        Flow flow = profileAfterTypedEmail();
+        flow.otp = true;
+        flow.waitForAuthorizedDashboard();
+    }
+
+    @Test(expected = TimeoutException.class) public void requestedProfileStillNeedsLoadedTodayAfterNavigation() {
+        Flow flow = profileAfterTypedEmail();
+        flow.todayReady = false;
         flow.waitForAuthorizedDashboard();
     }
 }

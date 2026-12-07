@@ -13,6 +13,7 @@ import org.openqa.selenium.Rectangle;
 import org.openqa.selenium.StaleElementReferenceException;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.remote.RemoteWebDriver;
+import org.openqa.selenium.support.ui.Quotes;
 
 import java.util.HashMap;
 import java.util.List;
@@ -45,6 +46,19 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
     private static final String GRAPHICAL_CLOSENESS_QUESTION =
             "id:How close do you currently feel to your partner?";
     private static final String SATISFACTION_QUESTION = "id:How satisfied are you with your intimate life?";
+    private static final String WEB_VIEW = "//XCUIElementTypeWebView[@visible='true']";
+    private static final String WEB_SCALE = WEB_VIEW
+            + "[.//XCUIElementTypeStaticText[@name='Rate from 1 to 5:' and @visible='true']]";
+    private static final String WEB_MULTI_CHOICE = WEB_VIEW
+            + "[.//XCUIElementTypeStaticText[@visible='true' and ("
+            + "@name='Would you like to explore any of these?'"
+            + " or @name='Anything else spark your interest?'"
+            + " or @name='Are you also interested in following topics?'"
+            + " or @name='Are you also interested in the following topics?')]]";
+    private static final String WEB_STATEMENT = WEB_VIEW
+            + "[.//XCUIElementTypeStaticText[@visible='true'"
+            + " and @name='Do you relate to the following statement?']]";
+    private static final String WEB_HEADER = "//XCUIElementTypeOther[@visible='true' and contains(@traits,'Header')]";
     private static final By PROGRAM_PICKER_CARD = By.xpath(
             "//XCUIElementTypeOther[@name='ProgramSelectionCardView' and @visible='true']"
     );
@@ -91,14 +105,39 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
         preserveNotificationPermissionPrompt = true;
         try {
             if (!notificationPermissionPromptIsVisible()) {
-                completeNewUserJourneyToPaywall(lib.Platform.getInstance().getOnboardingGoal());
-                closePaywallsAndPopupsUntil(this::notificationPermissionPromptIsVisible);
+                createWait(25).withMessage("Fresh iOS push journey opened neither Start, Main Journey nor the notification prompt")
+                        .until(ignored -> isElementVisible(START_BUTTON)
+                                || isFreshPushMainSelectionVisible() || notificationPermissionPromptIsVisible());
+                if (!isFreshPushMainSelectionVisible() && !notificationPermissionPromptIsVisible()) {
+                    completeNewUserJourneyToPaywall(lib.Platform.getInstance().getOnboardingGoal());
+                }
+                createWait(25).withMessage("Fresh iOS push journey did not reach Main Journey or the notification prompt")
+                        .until(ignored -> {
+                            closePaywallsAndPopupsUntil(() -> notificationPermissionPromptIsVisible()
+                                    || isFreshPushMainSelectionVisible());
+                            return notificationPermissionPromptIsVisible() || isFreshPushMainSelectionVisible();
+                        });
+                if (isFreshPushMainSelectionVisible()) {
+                    IOSProgramSelectionPageObject selection = new IOSProgramSelectionPageObject(driver);
+                    String main = selection.showMyJourney();
+                    selection.acceptRecommendation(main);
+                    selection.selectOnly(java.util.Collections.emptyList());
+                    selection.openSummary();
+                    selection.start(main);
+                }
             }
             createWait(20).withMessage("iOS notification prompt did not appear during fresh onboarding")
-                    .until(ignored -> notificationPermissionPromptIsVisible());
+                    .until(ignored -> {
+                        closePaywallsAndPopupsUntil(this::notificationPermissionPromptIsVisible);
+                        return notificationPermissionPromptIsVisible();
+                    });
         } finally {
             preserveNotificationPermissionPrompt = false;
         }
+    }
+
+    private boolean isFreshPushMainSelectionVisible() {
+        return isElementVisible("id:SHOW MY JOURNEY") || isElementVisible("id:SOUNDS GOOD");
     }
 
     private boolean notificationPermissionPromptIsVisible() {
@@ -225,13 +264,14 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
                 completeAdditionalGoalsIfPresent();
                 continue;
             }
-            if (isPaywallVisible() || isElementVisible(TODAY_TAB)
+            if (isPaywallVisible() || isElementVisible(TODAY_TAB) || isFreshPushMainSelectionVisible()
                     || isElementVisible(iOSCoachFlowPageObject.PARTNER_PROMO_TITLE)
                     || isElementVisible(iOSCoachFlowPageObject.CONTENT_PROMO_TITLE)) {
                 return;
             }
             if (completeVariantQuestionnaireScreen()) continue;
             if (selectSatisfactionRatingIfPresent() || selectGraphicalClosenessAnswerIfPresent()) continue;
+            if (selectKnownWebQuestionnaireAnswerIfPresent()) continue;
 
             WebElement action = firstDisplayedEnabled(NOTIFICATION_PROMPT_SKIP);
             if (action == null) {
@@ -252,7 +292,7 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
                 createWait(15).withMessage("iOS questionnaire has no actionable answer or destination")
                         .until(ignored -> notificationPermissionPromptIsVisible()
                                 || isElementVisible(WORKBOOK_CLOSE)
-                                || isPaywallVisible() || isElementVisible(TODAY_TAB)
+                                || isPaywallVisible() || isElementVisible(TODAY_TAB) || isFreshPushMainSelectionVisible()
                                 || isElementVisible(iOSCoachFlowPageObject.PARTNER_PROMO_TITLE)
                                 || isElementVisible(iOSCoachFlowPageObject.CONTENT_PROMO_TITLE)
                                 || isElementVisible(GRAPHICAL_CLOSENESS_QUESTION)
@@ -286,6 +326,107 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
 
     /** Optional variant-specific screen; the default questionnaire flow is unchanged. */
     protected boolean completeVariantQuestionnaireScreen() { return false; }
+
+    protected String preferredWebRatingAnswer() { return "1"; }
+    protected String preferredWebBinaryAnswer() { return "No"; }
+    protected String preferredWebMultiChoiceAnswer() { return null; }
+
+    /** Recognized survey widgets only; native goals and unrelated web forms retain their own contracts. */
+    protected boolean selectKnownWebQuestionnaireAnswerIfPresent() {
+        if (firstDisplayedEnabled(By.xpath(WEB_SCALE)) != null) {
+            String rating = preferredWebRatingAnswer();
+            Assert.assertTrue("The configured web rating must be between 1 and 5", rating.matches("[1-5]"));
+            String completeScale = WEB_SCALE;
+            for (int digit = 1; digit <= 5; digit++) {
+                completeScale += "[.//XCUIElementTypeStaticText[@name='" + digit
+                        + "' and @visible='true' and @enabled='true']]";
+            }
+            WebElement answer = waitForElementPresent("xpath:" + completeScale
+                            + "//XCUIElementTypeStaticText[@name=" + Quotes.escape(rating)
+                            + " and @visible='true' and @enabled='true']",
+                    "The observed rating scale does not expose all five numeric answers", 10);
+            WebElement question = firstDisplayedEnabled(By.xpath(WEB_SCALE + WEB_HEADER
+                    + "[@name!='Rate from 1 to 5:']"));
+            Assert.assertNotNull("The rating scale has no observable question heading", question);
+            answerAndRequireNewWebHeading(answer, question.getAttribute("name"));
+            return true;
+        }
+        WebElement multiChoice = firstDisplayedEnabled(By.xpath(WEB_MULTI_CHOICE));
+        if (multiChoice != null) {
+            String preferred = preferredWebMultiChoiceAnswer();
+            String selected = WEB_MULTI_CHOICE
+                    + "//XCUIElementTypeSwitch[@visible='true' and (@value='1' or @value='true')]"
+                    + (preferred == null ? "" : "[@name=" + Quotes.escape(preferred) + "]");
+            String footer = "xpath:" + WEB_MULTI_CHOICE
+                    + "//XCUIElementTypeButton[@name='CONTINUE' and @visible='true']";
+            if (isElementVisible("xpath:" + selected)) {
+                waitForElementEnabled(footer, "Continue did not become available after choosing a web answer", 10);
+                return false;
+            }
+            waitForElementPresent(footer,
+                    "The observed multiple-choice question has no Continue control", 10);
+            WebElement answer = createWait(10).withMessage("No complete answer is visible above the quiz footer")
+                    .until(ignored -> {
+                        WebElement currentView = firstDisplayedEnabled(By.xpath(WEB_MULTI_CHOICE));
+                        if (currentView == null) return null;
+                        for (WebElement currentFooter : driver.findElements(getLocatorByString(footer))) {
+                            try {
+                                if (currentFooter.isDisplayed()) return firstWebOptionAboveFooter(
+                                        currentView.getRect(), currentFooter.getRect(), preferred);
+                            } catch (StaleElementReferenceException rerendered) {
+                                // Read the current WebView and fixed footer again on the next poll.
+                            }
+                        }
+                        return null;
+                    });
+            String name = answer.getAttribute("name");
+            Assert.assertTrue("The multiple-choice answer has no accessible name", name != null && !name.trim().isEmpty());
+            tapElementCenterAndWaitForStateChange(answer, 8);
+            waitForElementVisible("xpath:" + WEB_MULTI_CHOICE + "//XCUIElementTypeSwitch[@name="
+                            + Quotes.escape(name) + " and @visible='true' and (@value='1' or @value='true')]",
+                    "The chosen web answer was not selected; Continue was not submitted", 10);
+            return true;
+        }
+        if (firstDisplayedEnabled(By.xpath(WEB_STATEMENT)) == null) return false;
+        createWait(10).withMessage("The statement question must expose both No and Yes")
+                .until(ignored -> firstDisplayedEnabled(By.xpath(WEB_STATEMENT
+                        + "//XCUIElementTypeStaticText[@name='No']")) != null
+                        && firstDisplayedEnabled(By.xpath(WEB_STATEMENT
+                        + "//XCUIElementTypeStaticText[@name='Yes']")) != null);
+        WebElement statement = firstDisplayedEnabled(By.xpath(WEB_STATEMENT + WEB_HEADER));
+        Assert.assertNotNull("The binary question has no observable statement heading", statement);
+        String binaryAnswer = preferredWebBinaryAnswer();
+        Assert.assertTrue("The configured binary answer must be No or Yes", "No".equals(binaryAnswer) || "Yes".equals(binaryAnswer));
+        WebElement answer = firstDisplayedEnabled(By.xpath(WEB_STATEMENT
+                + "//XCUIElementTypeStaticText[@name=" + Quotes.escape(binaryAnswer) + "]"));
+        answerAndRequireNewWebHeading(answer, statement.getAttribute("name"));
+        return true;
+    }
+
+    private WebElement firstWebOptionAboveFooter(Rectangle webView, Rectangle footer, String preferred) {
+        int bottom = Math.min(webView.y + webView.height, footer.y);
+        for (WebElement option : driver.findElements(By.xpath(WEB_MULTI_CHOICE
+                + "//XCUIElementTypeSwitch[@visible='true' and @enabled='true']"))) {
+            try {
+                if (!option.isDisplayed() || !isElementEnabled(option)) continue;
+                if (preferred != null && !preferred.equals(option.getAttribute("name"))) continue;
+                Rectangle bounds = option.getRect();
+                if (bounds.width > 0 && bounds.height > 0 && bounds.y >= webView.y
+                        && bounds.y + bounds.height <= bottom && bounds.x >= webView.x
+                        && bounds.x + bounds.width <= webView.x + webView.width) return option;
+            } catch (StaleElementReferenceException rerendered) {
+                // Reacquire the option in the existing explicit wait.
+            }
+        }
+        return null;
+    }
+
+    private void answerAndRequireNewWebHeading(WebElement answer, String previousHeading) {
+        Assert.assertTrue("The survey question has no accessible heading", previousHeading != null && !previousHeading.isEmpty());
+        tapElementCenterAndWaitForStateChange(answer, 8);
+        waitForElementNotVisible("xpath:" + WEB_VIEW + WEB_HEADER + "[@name=" + Quotes.escape(previousHeading) + "]",
+                "The selected web answer did not advance to another question", 12);
+    }
 
     @Step("Choose the first visual answer in the iOS closeness questionnaire")
     public boolean selectGraphicalClosenessAnswerIfPresent() {
@@ -462,6 +603,7 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
                 notificationClose.click();
                 return false;
             }
+            new iOSProgramSelectorPageObject(driver).dismissSelectorIfOpen();
             return isElementVisible(TODAY_TAB);
         });
     }
@@ -483,6 +625,7 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
                 || isElementVisible(iOSCoachFlowPageObject.PARTNER_PROMO_TITLE)
                 || isElementVisible(iOSCoachFlowPageObject.CONTENT_PROMO_TITLE)
                 || isElementVisible(TODAY_TAB)
+                || isFreshPushMainSelectionVisible()
                 || isProgramPickerVisible()
                 || !driver.findElements(By.xpath("//XCUIElementTypeWebView[@visible='true']")).isEmpty()
                 || !driver.findElements(By.xpath(

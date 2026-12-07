@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.concurrent.TimeUnit;
 
-/** Opt-in, isolated preprod fixture preparation and backend postcondition checks. */
+/** iOS account evidence and opt-in, isolated preprod fixture preparation. */
 public final class TestModelFixtureSupport {
     private final Path evidence;
     private final String caseKey;
@@ -97,9 +97,14 @@ public final class TestModelFixtureSupport {
 
     private void command(String operation) throws Exception {
         String udid = System.getProperty("ios.udid", System.getenv("IOS_UDID"));
-        Assert.assertNotNull("Fixture preparation requires an explicit simulator UDID", udid);
-        Process process = new ProcessBuilder("python3", "scripts/test_model_fixture_commands.py", operation,
-                "--case", caseKey, "--udid", udid, "--evidence", evidence.toString()).inheritIO().start();
+        Assert.assertNotNull("Fixture preparation requires an explicit iOS device UDID", udid);
+        ProcessBuilder builder = new ProcessBuilder("python3", "scripts/test_model_fixture_commands.py", operation,
+                "--case", caseKey, "--udid", udid, "--evidence", evidence.toString());
+        if ("verify-existing-account".equals(operation) && Platform.getInstance().isIOS()) {
+            builder = existingAccountVerificationProcess(udid, Platform.getInstance().getIOSBundleId(),
+                    SimulatorTestIdentity.currentUid(), TestData.testModelAccount(caseKey));
+        }
+        Process process = builder.inheritIO().start();
         // The sequential 69-day check exceeded the old 150-second bridge limit.
         // Keep this external-I/O budget separate from UI element timeouts.
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(
@@ -118,5 +123,21 @@ public final class TestModelFixtureSupport {
         } finally {
             if (process.isAlive()) process.destroyForcibly();
         }
+    }
+
+    /** Build the read-only verification command; credentials never become command-line arguments. */
+    public ProcessBuilder existingAccountVerificationProcess(String udid, String bundleId, String currentUid,
+                                                             TestData.TestAccount account) {
+        if (!"COA-7949".equals(caseKey)) throw new IllegalStateException("Existing account evidence is limited to COA-7949");
+        if (currentUid == null || !currentUid.matches("[A-Za-z0-9_-]{20,128}")) {
+            throw new IllegalArgumentException("Current iOS SDK identity is required");
+        }
+        if (account == null) throw new IllegalArgumentException("The requested existing account is required");
+        ProcessBuilder builder = new ProcessBuilder("python3", "scripts/test_model_fixture_commands.py",
+                "verify-existing-account", "--case", caseKey, "--udid", udid,
+                "--bundle", bundleId, "--evidence", evidence.toString());
+        builder.environment().put("COACH_COA7949_EMAIL", account.getEmail());
+        builder.environment().put("COACH_COA7949_UID", currentUid);
+        return builder;
     }
 }

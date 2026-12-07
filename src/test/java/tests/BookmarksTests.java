@@ -658,8 +658,9 @@ public class BookmarksTests extends CoreTestCase {
     public void kegelAndKegelSportCannotBeBookmarked() throws Exception {
         Assert.assertFalse("COA-9661 requires verified Kegel fixture login",
                 Boolean.getBoolean("coach.bookmarks.useCurrentAccount"));
+        String kegelType = optional("kegelLinkType");
         BookmarksEvidence.KegelDailyPlanCard kegel = BookmarksEvidence.readKegelCard(
-                required("kegelDailyPlanCapture"), required("kegelTitle"), "kegel");
+                required("kegelDailyPlanCapture"), required("kegelTitle"), kegelType == null ? "kegel" : kegelType);
         BookmarksEvidence.KegelDailyPlanCard sport = BookmarksEvidence.readKegelCard(
                 required("kegelSportDailyPlanCapture"), required("kegelSportTitle"), "kegel_sport");
         Assert.assertNotEquals("The workout variants must be distinct", kegel.id, sport.id);
@@ -674,7 +675,12 @@ public class BookmarksTests extends CoreTestCase {
         runRestoringScenario("excludedKegelBookmarks", () -> {
             verifyKegelWorkoutScreens(today, kegel);
             verifyKegelWorkoutScreens(today, sport);
-        }, () -> RestoringTestAction.run(today::closeKegelExerciseFlowIfPresent, () -> {
+        }, () -> RestoringTestAction.run(() -> {
+            if (Platform.getInstance().isIOS() && optional("kegelSportWorkoutTitle") != null) {
+                new lib.ui.ios.IOSPilatesWorkoutPageObject(driver, required("kegelSportWorkoutTitle")).closeIfOpen();
+            }
+            today.closeKegelExerciseFlowIfPresent();
+        }, () -> {
             today.openTodayTab();
             selectFixtureProgram(originalProgram);
             selectFixtureContentDay(originalDay.split(" ", 3)[1]);
@@ -695,8 +701,21 @@ public class BookmarksTests extends CoreTestCase {
                 TestData.bookmarksAccount(fixtureRole("kegelAccountRole", CONTENT)).getEmail());
         bookmarks.openContentWithoutBookmarkFromToday(card.title);
         bookmarks.assertNoPaywall();
+        if (Platform.getInstance().isIOS() && "kegel_sport".equals(card.linkType)
+                && optional("kegelSportWorkoutTitle") != null) {
+            lib.ui.ios.IOSPilatesWorkoutPageObject pilates =
+                    new lib.ui.ios.IOSPilatesWorkoutPageObject(driver, required("kegelSportWorkoutTitle"));
+            pilates.assertOverview();
+            bookmarks.assertOpenedContentCannotBeSaved();
+            pilates.inspectInstruction(bookmarks::assertOpenedContentCannotBeSaved);
+            pilates.inspectPlayerAndLeave(bookmarks::assertOpenedContentCannotBeSaved);
+            Assert.assertEquals("Quitting Pilates changed program progress", progressBefore, today.getProgramProgressValue());
+            bookmarks.assertDailyPlanItemNotCompleted(card.title);
+            return;
+        }
         today.assertKegelStartScreenIsDisplayed();
-        bookmarks.assertOpenedContentTitle(card.title);
+        String overviewTitle = Platform.getInstance().isIOS() ? optional("kegelWorkoutTitle") : null;
+        bookmarks.assertOpenedContentTitle(overviewTitle == null ? card.title : overviewTitle);
         bookmarks.assertOpenedContentCannotBeSaved();
         today.openFirstKegelExerciseInstruction();
         bookmarks.assertOpenedContentCannotBeSaved();

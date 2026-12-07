@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Narrow fixture/evidence bridge for the JUnit suite; credentials come from env."""
 import argparse
+import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import time
@@ -14,6 +16,25 @@ from contextlib import closing
 
 from test_model_app_api import PreprodAppClient
 from test_model_fixture_api import PreprodFixtures, verify_preprod_account_email
+
+
+def verify_ios_existing_account(udid, bundle, email, uid):
+    """Use the installed app's SDK/JWT and API evidence without any account writes."""
+    from read_ios_email_enforcement import BUNDLES
+    if bundle not in BUNDLES:
+        raise RuntimeError("An explicit supported Coach iOS bundle is required")
+    if not email or not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", uid or ""):
+        raise RuntimeError("Existing account verification requires the requested email and current SDK identity")
+    env = dict(os.environ, COACH_VALID_EMAIL_WITHOUT_PROGRESS=email, COACH_EMAIL_ENFORCEMENT_UID=uid)
+    result = subprocess.run([sys.executable, str(Path(__file__).with_name("read_ios_email_enforcement.py")),
+                             "--device", udid, "--bundle", bundle, "--mode", "account"],
+                            env=env, capture_output=True, text=True, check=True, timeout=90)
+    data = json.loads(result.stdout)
+    if data.get("bundleId") != bundle or data.get("identity") != hashlib.sha256(uid.encode()).hexdigest():
+        raise RuntimeError("Account evidence differs from the requested installation and SDK identity")
+    if any(data.get(key) is not True for key in ("emailPresent", "emailVerified", "emailMatchesExpected")):
+        raise RuntimeError("Current iOS identity does not have the requested confirmed email")
+    return data
 
 
 def verify_recovered_days(client, fixture, data):
@@ -41,11 +62,23 @@ def main():
     parser.add_argument("operation", choices=["prepare-recovery", "verify-recovery", "reset-recovery", "verify-access", "verify-existing-account", "inspect-premium", "approve-kegel", "prepare-kegel", "verify-kegel"])
     parser.add_argument("--case", default="COA-8517", choices=["COA-7949", "COA-8511", "COA-8512", "COA-8517", "COA-8518"])
     parser.add_argument("--udid", required=True)
+    parser.add_argument("--bundle", help="Explicit installation for read-only COA-7949 verification")
     parser.add_argument("--evidence", required=True)
     args = parser.parse_args()
     case = args.case
+    if args.bundle and (args.operation != "verify-existing-account" or case != "COA-7949"):
+        raise RuntimeError("Explicit bundle routing is limited to read-only COA-7949 verification")
+    if args.operation == "verify-existing-account" and not args.bundle and not re.fullmatch(r"[A-Fa-f0-9-]{36}", args.udid):
+        raise RuntimeError("Physical iOS account verification requires an explicit bundle")
     folder = Path(args.evidence)
     folder.mkdir(parents=True, exist_ok=True)
+    if args.operation == "verify-existing-account" and args.bundle:
+        data = verify_ios_existing_account(args.udid, args.bundle, os.environ.get("COACH_COA7949_EMAIL", ""),
+                                           os.environ.get("COACH_COA7949_UID", ""))
+        data.update(case=case, checkedAt=int(time.time() * 1000), readOnly=True)
+        (folder / "account.json").write_text(json.dumps(data, indent=2) + "\n")
+        print("COA-7949 installed iOS identity matches the requested confirmed email")
+        return
     if args.operation.endswith("-kegel"):
         from run_test_model_local import keychain, PREMIUM_SERVICE
         from test_model_kegel_fixture import KegelFixture, require_approval

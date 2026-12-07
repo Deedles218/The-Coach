@@ -7,7 +7,12 @@ import io.qameta.allure.Allure;
 import lib.Platform;
 import lib.ui.BookmarksPageObject;
 import org.openqa.selenium.TimeoutException;
+import org.openqa.selenium.OutputType;
+import org.openqa.selenium.Rectangle;
 import org.openqa.selenium.remote.RemoteWebDriver;
+import org.junit.Assert;
+import java.util.Map;
+import java.util.Comparator;
 
 public class iOSBookmarksPageObject extends BookmarksPageObject {
     static {
@@ -46,6 +51,47 @@ public class iOSBookmarksPageObject extends BookmarksPageObject {
     protected String tooltipFor(String text) {
         return "xpath://XCUIElementTypeStaticText[@visible='true' and normalize-space(@name)="
                 + "normalize-space(" + xpathLiteral(text) + ")]";
+    }
+
+    protected IOSBookmarkTooltipAppearance.Arrow tooltipArrow(Rectangle label) {
+        return IOSBookmarkTooltipAppearance.detect(driver.getScreenshotAs(OutputType.BYTES), label,
+                driver.manage().window().getSize().width);
+    }
+
+    @Override
+    protected String assertTooltipPlacement(Rectangle tooltip, Map<String, Rectangle> rows, Map<String, Rectangle> icons) {
+        IOSBookmarkTooltipAppearance.Arrow arrow = tooltipArrow(tooltip);
+        String first = rows.keySet().stream().min(Comparator.comparingInt(title -> rows.get(title).y)).get();
+        int gap = pointerGap(arrow, icons.get(first));
+        Assert.assertTrue("Tooltip is not adjacent to the first card's bookmark icon: " + first,
+                gap <= rows.get(first).height);
+        for (String title : rows.keySet()) if (!title.equals(first)) {
+            Assert.assertTrue("Tooltip points closer to another card's bookmark icon: " + title,
+                    gap < pointerGap(arrow, icons.get(title)));
+        }
+        Allure.addAttachment("Rendered first-bookmark tooltip pointer",
+                first + "\nPointer " + arrow + "\nFirst bookmark " + icons.get(first) + "\nText label " + tooltip);
+        return first;
+    }
+
+    private static int pointerGap(IOSBookmarkTooltipAppearance.Arrow arrow, Rectangle icon) {
+        int x = arrow.tip.x, y = arrow.tip.y;
+        switch (arrow.direction) {
+            case UP:
+                if (x < icon.x - 4 || x > icon.x + icon.width + 4 || y < icon.y + icon.height - 4) break;
+                return Math.max(0, y - icon.y - icon.height);
+            case DOWN:
+                if (x < icon.x - 4 || x > icon.x + icon.width + 4 || y > icon.y + 4) break;
+                return Math.max(0, icon.y - y);
+            case LEFT:
+                if (y < icon.y - 4 || y > icon.y + icon.height + 4 || x < icon.x + icon.width - 4) break;
+                return Math.max(0, x - icon.x - icon.width);
+            case RIGHT:
+                if (y < icon.y - 4 || y > icon.y + icon.height + 4 || x > icon.x + 4) break;
+                return Math.max(0, icon.x - x);
+            default: break;
+        }
+        return Integer.MAX_VALUE;
     }
 
     @Override

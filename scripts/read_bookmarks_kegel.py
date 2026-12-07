@@ -53,7 +53,7 @@ def android_context(device, app):
         'version': version[1], 'build': build[1]}, {'Authorization': 'FirebaseToken ' + token}
 
 
-def validate_card(payload, program, day, card_id, title, link_type, day_label, module_order=0):
+def validate_card(payload, program, day, card_id, title, link_type, day_label, module_order=0, platform=None):
     content = _oracle(payload, program)
     if content['day'] != day:
         raise ValueError('Kegel catalog belongs to another program day')
@@ -62,6 +62,8 @@ def validate_card(payload, program, day, card_id, title, link_type, day_label, m
         raise ValueError('Kegel catalog belongs to another UI module')
     label = ('Stage ' + str(section.get('module_current_day')) + ' of ' + str(section.get('module_total_days'))
              if section.get('module_program') is True else 'Day ' + str(content['day']))
+    if platform == 'ios' and section.get('module_program') is not True and section.get('show_remaining_days') is not False:
+        label += ' of ' + str(content['totalDays'])
     if label != day_label:
         raise ValueError('Kegel catalog differs from the UI day label')
     rows = [row for row in section['questions'] if row.get('headline') == title]
@@ -80,7 +82,8 @@ def read(platform, device, app, program, day, card_id, title, link_type, day_lab
     uid = os.environ.get('COACH_EXPECTED_ACCOUNT_UID', '')
     if not re.fullmatch(r'[A-Za-z0-9_-]{20,128}', uid):
         raise ValueError('An approved Kegel fixture UID is required')
-    if not re.fullmatch(r'[a-z0-9_]{1,80}', program) or day <= 0 or link_type not in ('kegel', 'kegel_sport'):
+    supported_types = ('kegel', 'kegel_sport', 'kegel_workout') if platform == 'ios' else ('kegel', 'kegel_sport')
+    if not re.fullmatch(r'[a-z0-9_]{1,80}', program) or day <= 0 or link_type not in supported_types:
         raise ValueError('Invalid Kegel fixture scope')
     if not 0 <= int(time.time() * 1000) - boundary <= 120000:
         raise ValueError('The Kegel UI action is stale')
@@ -101,8 +104,14 @@ def read(platform, device, app, program, day, card_id, title, link_type, day_lab
         raise ValueError('Kegel account does not match the approved Premium fixture')
     if platform == 'ios' and user.get('user_id') not in (uid, 'ios_' + uid):
         raise ValueError('Kegel API response belongs to another account')
+    if platform == 'ios':
+        # This GET can select the requested programme on the backend. Evidence
+        # must corroborate the UI selection rather than establish it silently.
+        selected = get('/api/v1/coachprogram/my_programs/')
+        if not isinstance(selected, dict) or selected.get('active_program_id') != program:
+            raise ValueError('Kegel evidence requires the program already selected through the iOS UI')
     payload = get('/api/v1/coachprogram/catalog/v3/' + program + '/?day_of_program=' + str(day))
-    result = validate_card(payload, program, day, card_id, title, link_type, day_label, module_order)
+    result = validate_card(payload, program, day, card_id, title, link_type, day_label, module_order, platform=platform)
     if not 0 <= int(time.time() * 1000) - boundary <= 120000:
         raise ValueError('The Kegel evidence no longer belongs to the recent UI action')
     return dict(result, version=version, build=build, identityVerified=True,

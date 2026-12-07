@@ -1,6 +1,7 @@
 package tests;
 
 import lib.ui.ios.iOSBookmarksPageObject;
+import lib.ui.ios.IOSBookmarkTooltipAppearance;
 import org.junit.Assert;
 import org.junit.Test;
 import org.openqa.selenium.Rectangle;
@@ -86,6 +87,12 @@ public class BookmarksTooltipUnitTests {
         @Override protected void swipe(String direction) { Assert.fail("Scrolled before measuring the tooltip"); }
 
         @Override protected void tapBlankArea(int x, int y) { Assert.fail("Dismissed the tooltip before measuring it"); }
+
+        @Override protected IOSBookmarkTooltipAppearance.Arrow tooltipArrow(Rectangle label) {
+            // This screen fixture supplies the upward pointer independently of its label box.
+            return new IOSBookmarkTooltipAppearance.Arrow(new org.openqa.selenium.Point(
+                    label.x + (int) (label.width * .86), label.y), IOSBookmarkTooltipAppearance.Direction.UP);
+        }
 
         @Override public WebElement waitForElementPresent(String locator, String message, long timeout) {
             if (locator.equals(tooltipFor(TEXT))) return element(tooltip);

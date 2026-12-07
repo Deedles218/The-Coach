@@ -153,10 +153,12 @@ class SharedAccountInspectionGuardTest(unittest.TestCase):
         self.client.opener.open.assert_not_called()
 
     def test_inspection_cannot_be_used_for_other_cases(self):
-        with patch("test_model_app_api.verify_preprod_account_email") as verify:
-            with self.assertRaisesRegex(RuntimeError, "restricted"):
+        with patch("test_model_app_api.verify_preprod_account_email") as verify, \
+                patch("test_model_app_api.subprocess.check_output") as cache:
+            with self.assertRaisesRegex(RuntimeError, "explicitly supported case"):
                 PreprodAppClient("COA-8517", {"status": "confirmed"}, "unused", read_only=True)
             verify.assert_not_called()
+            cache.assert_not_called()
 
     def test_read_only_identity_must_be_verified_before_cache_access(self):
         with patch("test_model_app_api.verify_preprod_account_email", side_effect=RuntimeError("identity mismatch")), \
