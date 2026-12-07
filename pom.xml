@@ -124,5 +124,30 @@
                 </plugins>
             </build>
         </profile>
+        <profile>
+            <id>unit-contracts</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <!-- Native Page Objects share static selectors across platforms. -->
+                            <forkMode>always</forkMode>
+                            <failIfNoTests>true</failIfNoTests>
+                            <includes combine.self="override">
+                                <include>**/*UnitTests.java</include>
+                            </includes>
+                            <reportsDirectory>${project.build.directory}/unit-surefire-reports</reportsDirectory>
+                            <systemPropertyVariables>
+                                <allure.results.directory>${project.build.directory}/unit-allure-results</allure.results.directory>
+                                <!-- Offline XML fixtures evaluate compound native locators with JAXP. -->
+                                <jdk.xml.xpathExprOpLimit>200</jdk.xml.xpathExprOpLimit>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
     </profiles>
 </project>

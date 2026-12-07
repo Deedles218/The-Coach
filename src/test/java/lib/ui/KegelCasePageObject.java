@@ -114,6 +114,7 @@ public final class KegelCasePageObject extends MainPageObject {
         }
         requireKeys("auth.quiz", "auth.confirm", "auth.changeEmail", "auth.emailForm", "auth.existingLogin",
                 "auth.profileReady", "auth.goal");
+        if (loginFromAnonymousConnectProfileIfPresent(coach, email, otp)) return;
         // A previous link inspection can leave an unconfirmed profile open.
         if (!isElementVisible(required("auth.confirm"))) {
             ensureLoggedOutOnObservedStart(coach);
@@ -127,6 +128,7 @@ public final class KegelCasePageObject extends MainPageObject {
             onboarding.closePaywallsAndPopups();
             onboarding.waitForToday();
             coach.openProfile();
+            if (loginFromAnonymousConnectProfileIfPresent(coach, email, otp)) return;
         }
         waitForElementVisible(required("auth.profileReady"), "Profile did not finish loading", 30);
         // Resuming the quiz can restore a connected profile. CONFIRM belongs
@@ -147,6 +149,15 @@ public final class KegelCasePageObject extends MainPageObject {
         coach.typeSecurityCode(otp);
         coach.completeAuthorizationAfterSecurityCode();
         assertAuthenticatedProfile(coach, email);
+    }
+
+    private boolean loginFromAnonymousConnectProfileIfPresent(CoachFlowPageObject coach, String email, String otp) {
+        if (!Platform.getInstance().isIOS() || !isElementVisible("id:CONNECT")) return false;
+        lib.ui.ios.iOSTestAccountPageObject mail = new lib.ui.ios.iOSTestAccountPageObject(driver);
+        if (!mail.resumeAnonymousMailProfile()) return false;
+        mail.loginExistingAccountFromAnonymousProfile(email, otp);
+        assertAuthenticatedProfile(coach, email);
+        return true;
     }
 
     private void assertAuthenticatedProfile(CoachFlowPageObject coach, String email) {
@@ -172,7 +183,8 @@ public final class KegelCasePageObject extends MainPageObject {
         }
         originalProgram = programState();
         if (custom && "explore".equals(selectors.getProperty("custom.entry"))) {
-            Assert.assertTrue("Explore Custom Kegel preparation is iOS-only", Platform.getInstance().isIOS());
+            Assert.assertTrue("Explore Custom Kegel preparation requires a native mobile platform",
+                    Platform.getInstance().isIOS() || Platform.getInstance().isAndroid());
             kegelProgram = programState();
             return;
         }
@@ -242,7 +254,11 @@ public final class KegelCasePageObject extends MainPageObject {
         // Match DailyPlan's existing player-loading budget; the native shell can
         // appear before the downloaded exercise controls become available.
         waitForElementVisible(required("player.pause"), "Kegel player did not load", 30);
-        if (selectors.containsKey("player.selectExercise")) tap("player.selectExercise");
+        if (selectors.containsKey("player.selectExercise")) {
+            if (Platform.getInstance().isIOS()) {
+                new lib.ui.ios.iOSDailyPlanPageObject(driver).selectKegelPlayerExercise(required("player.selectExercise"));
+            } else tap("player.selectExercise");
+        }
         if (selectors.containsKey("player.expectedExercise")) {
             createWait(10).withMessage("Expected exercise has not replaced the preparation phase").until(d ->
                     required("player.expectedExercise").equals(text("workout.identity")));
@@ -305,19 +321,27 @@ public final class KegelCasePageObject extends MainPageObject {
 
     public void openWorkout(boolean custom) {
         if (custom && "explore".equals(selectors.getProperty("custom.entry"))) {
-            Assert.assertTrue("Explore Custom Kegel entry is iOS-only", Platform.getInstance().isIOS());
+            Assert.assertTrue("Explore Custom Kegel entry requires a native mobile platform",
+                    Platform.getInstance().isIOS() || Platform.getInstance().isAndroid());
             lib.ui.factories.ExplorePageObjectFactory.get(driver).openExploreTab();
         }
         String key = custom ? "custom.card" : "regular.card";
-        swipeUpToFindFirstVisibleElement(new String[]{required(key)}, "Prepared workout is unavailable", 8);
+        if (custom && androidCatalog() && "explore".equals(selectors.getProperty("custom.entry"))) {
+            // This Android entry uses UiAutomator2; the legacy TouchAction endpoint is unavailable.
+            scrollNativeTo(required(key), true);
+        } else {
+            swipeUpToFindFirstVisibleElement(new String[]{required(key)}, "Prepared workout is unavailable", 8);
+        }
         tap(key);
         visible(custom ? "custom.screen" : "regular.screen");
     }
 
     public void closeCustomWorkoutIfOpen() {
         if (nativeCatalog() && isElementVisible(required("custom.screen"))) {
-            scrollNativeTo(required("custom.close"), false);
-            tap("custom.close");
+            if (androidCatalog()) {
+                scrollNativeTo(required("custom.close"), false);
+                tap("custom.close");
+            } else iosCustomList().closeWorkout();
             gone("custom.screen");
         }
     }
@@ -417,8 +441,10 @@ public final class KegelCasePageObject extends MainPageObject {
 
     public void requestFirstRemoval() {
         if (nativeCatalog()) {
-            Assert.assertFalse("Custom Kegel fixture is empty", snapshot().isEmpty());
-            rows().get(0).findElement(getLocatorByString(required("custom.row.title"))).click();
+            List<Exercise> before = snapshot();
+            Assert.assertFalse("Custom Kegel fixture is empty", before.isEmpty());
+            if (androidCatalog()) rows().get(0).findElement(getLocatorByString(required("custom.row.title"))).click();
+            else iosCustomList().openFirstRow(nativeRow(before.get(0)));
             visible("custom.editor");
             scrollNativeTo(required("custom.remove"), true);
             tap("custom.remove");
@@ -503,6 +529,7 @@ public final class KegelCasePageObject extends MainPageObject {
 
     private void closeIfVisible(String screen, String close) {
         if (isElementVisible(required(screen))) {
+            if (androidCatalog() && "custom.editor".equals(screen)) scrollNativeTo(required(close), false);
             tap(close);
             gone(screen);
         }
@@ -512,6 +539,7 @@ public final class KegelCasePageObject extends MainPageObject {
         tap("custom.cancel");
         gone("custom.confirm");
         if (nativeCatalog()) {
+            if (androidCatalog()) scrollNativeTo(required("custom.editor.close"), false);
             tap("custom.editor.close");
             gone("custom.editor");
         }
@@ -577,6 +605,18 @@ public final class KegelCasePageObject extends MainPageObject {
     private List<Exercise> nativeSnapshot() {
         scrollNativeTo(required("custom.totalDuration"), false);
         int totalSeconds = durationSeconds(text("custom.totalDuration"));
+        if (!androidCatalog()) {
+            List<Exercise> result = new ArrayList<>();
+            int observedSeconds = 0;
+            for (lib.ui.ios.IOSCustomKegelListPageObject.ExerciseRow row : iosCustomList().snapshot()) {
+                Exercise exercise = nativeExercise(row.title, row.metadata);
+                result.add(exercise);
+                observedSeconds += Integer.parseInt(exercise.values.get("duration"));
+            }
+            Assert.assertEquals("Rendered list is incomplete or total duration differs from its exercises",
+                    totalSeconds, observedSeconds);
+            return result;
+        }
         scrollNativeTo(required("custom.add"), true);
         if (androidCatalog()) {
             // Native bounds are clipped to the screen. A shorter list can leave
@@ -628,23 +668,32 @@ public final class KegelCasePageObject extends MainPageObject {
             }
         }
         List<Exercise> result = new ArrayList<>();
-        int observedSeconds = 0;
         for (WebElement row : rows()) {
             String title = row.findElement(getLocatorByString(required("custom.row.title"))).getText().trim();
             String metadata = row.findElement(getLocatorByString(required("custom.row.metadata"))).getText().trim();
-            Matcher match = Pattern.compile("^(.+?)\\s+(\\d+)\\s+SEC$").matcher(metadata);
-            Assert.assertTrue("Unknown exercise metadata: " + metadata, match.matches());
-            int duration = Integer.parseInt(match.group(2));
-            Assert.assertTrue("Exercise duration must be positive", duration > 0);
-            Map<String, String> values = new LinkedHashMap<>();
-            values.put("intensity", match.group(1).trim());
-            values.put("duration", Integer.toString(duration));
-            result.add(new Exercise(title, values));
-            observedSeconds += duration;
+            result.add(nativeExercise(title, metadata));
         }
-        if (!androidCatalog()) Assert.assertEquals("Rendered list is incomplete or total duration differs from its exercises",
-                totalSeconds, observedSeconds);
         return result;
+    }
+
+    private lib.ui.ios.IOSCustomKegelListPageObject iosCustomList() {
+        return new lib.ui.ios.IOSCustomKegelListPageObject(driver, this::required);
+    }
+
+    private lib.ui.ios.IOSCustomKegelListPageObject.ExerciseRow nativeRow(Exercise exercise) {
+        return new lib.ui.ios.IOSCustomKegelListPageObject.ExerciseRow(exercise.title,
+                exercise.values.get("intensity") + " " + exercise.values.get("duration") + " SEC");
+    }
+
+    private Exercise nativeExercise(String title, String metadata) {
+        Matcher match = Pattern.compile("^(.+?)\\s+(\\d+)\\s+SEC$").matcher(metadata);
+        Assert.assertTrue("Unknown exercise metadata: " + metadata, match.matches());
+        int duration = Integer.parseInt(match.group(2));
+        Assert.assertTrue("Exercise duration must be positive", duration > 0);
+        Map<String, String> values = new LinkedHashMap<>();
+        values.put("intensity", match.group(1).trim());
+        values.put("duration", Integer.toString(duration));
+        return new Exercise(title, values);
     }
 
     private static int durationSeconds(String text) {
@@ -660,10 +709,37 @@ public final class KegelCasePageObject extends MainPageObject {
     }
 
     private void waitForNativeCount(int expected) {
-        createWait(20).withMessage("Custom Kegel count/duration did not settle after mutation").until(d -> {
-            try { return nativeSnapshot().size() == expected; }
-            catch (AssertionError | org.openqa.selenium.StaleElementReferenceException updating) { return false; }
-        });
+        final String[] observation = {"No completed snapshot"};
+        final Throwable[] lastFailure = {null};
+        try {
+            createWait(20).withMessage("Custom Kegel count/duration did not settle after mutation").until(d -> {
+                try {
+                    int actual = nativeSnapshot().size();
+                    observation[0] = "Observed exercise count: " + actual;
+                    lastFailure[0] = null;
+                    return actual == expected;
+                } catch (AssertionError | org.openqa.selenium.StaleElementReferenceException updating) {
+                    observation[0] = "Snapshot could not be completed: " + updating.getMessage();
+                    lastFailure[0] = updating;
+                    return false;
+                }
+            });
+        } catch (org.openqa.selenium.TimeoutException timeout) {
+            if (androidCatalog()) {
+                timeout.addSuppressed(new IllegalStateException(
+                        "Expected exercise count: " + expected + "; " + observation[0], lastFailure[0]));
+                // Core failure evidence is captured after runRestoring. Preserve the failing state first.
+                try {
+                    io.qameta.allure.Allure.addAttachment("Custom Kegel mutation before restoration", "application/xml",
+                            lib.TestData.sanitizeSensitiveData(driver.getPageSource()), "xml");
+                    io.qameta.allure.Allure.addAttachment("Custom Kegel mutation screenshot before restoration", "image/png",
+                            new java.io.ByteArrayInputStream(driver.getScreenshotAs(org.openqa.selenium.OutputType.BYTES)), "png");
+                } catch (RuntimeException evidenceFailure) {
+                    timeout.addSuppressed(evidenceFailure);
+                }
+            }
+            throw timeout;
+        }
     }
 
     private void addFromNativeCatalog(Exercise exercise) {
@@ -689,8 +765,14 @@ public final class KegelCasePageObject extends MainPageObject {
         gone("custom.picker");
         waitForNativeCount(before + 1);
         // Native Save is disabled when catalog defaults already match the baseline.
-        if (exercise.equals(snapshot().get(before))) return;
-        rows().get(before).findElement(getLocatorByString(required("custom.row.title"))).click();
+        List<Exercise> added = snapshot();
+        if (exercise.equals(added.get(before))) return;
+        if (androidCatalog()) rows().get(before).findElement(getLocatorByString(required("custom.row.title"))).click();
+        else {
+            List<lib.ui.ios.IOSCustomKegelListPageObject.ExerciseRow> validated = new ArrayList<>();
+            for (Exercise row : added) validated.add(nativeRow(row));
+            iosCustomList().openLastRow(validated);
+        }
         visible("custom.editor");
         scrollNativeTo(required("custom.edit.intensity"), true);
         tap("custom.edit.intensity");

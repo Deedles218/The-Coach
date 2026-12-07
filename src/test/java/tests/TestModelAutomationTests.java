@@ -57,7 +57,18 @@ public class TestModelAutomationTests extends CoreTestCase {
         boolean resumed = mail.resumeAnonymousMailProfile();
         if (!resumed) {
             coachFlow.ensureLoggedOutOnStartScreen();
-            OnboardingPageObjectFactory.get(driver).completeNewUserJourney(OnboardingGoal.BEAT_PREMATURE_EJACULATION);
+            String configuredGoal = System.getProperty("onboarding.goal", System.getenv("ONBOARDING_GOAL"));
+            OnboardingGoal goal = configuredGoal == null || configuredGoal.trim().isEmpty()
+                    ? (Platform.getInstance().getIOSBundleId().endsWith("-for-her")
+                            ? OnboardingGoal.CULTIVATE_DESIRE : OnboardingGoal.BEAT_PREMATURE_EJACULATION)
+                    : OnboardingGoal.fromConfiguredValue(configuredGoal);
+            lib.ui.ios.iOSOnboardingPageObject onboarding =
+                    (lib.ui.ios.iOSOnboardingPageObject) OnboardingPageObjectFactory.get(driver);
+            onboarding.completeNewUserJourneyToPaywall(goal);
+            // This branch creates a fresh anonymous fixture; resuming an existing
+            // account above must never assign or replace its Main Journey.
+            new lib.ui.ios.IOSEmailReleasePageObject(driver, "en", onboarding).finishNewUserOnboarding();
+            onboarding.waitForToday();
         }
         String uid = SimulatorTestIdentity.currentUid();
         anonymousMailUid = uid;
@@ -104,7 +115,7 @@ public class TestModelAutomationTests extends CoreTestCase {
     @Issue("COA-7949")
     @Features({@Feature("Authorization"), @Feature("OTP")})
     @DisplayName("COA-7949 Valid email authorization into an existing account")
-    @Description("Opens the anonymous profile mail form, follows Continue → Login → Send code → OTP, and verifies that the authenticated UID belongs to the existing email. Direct-OTP Welcome login cannot replace the tested flow.")
+    @Description("Opens the anonymous profile mail form, follows Continue → Login → OTP, and verifies that the authenticated UID belongs to the existing email. Login sends the code without a separate Send code step; Welcome login cannot replace the tested CONNECT flow.")
     @Step("Start COA-7949")
     @Severity(SeverityLevel.BLOCKER)
     public void test02Coa7949ValidEmailAuthorization() throws Exception {
@@ -117,8 +128,7 @@ public class TestModelAutomationTests extends CoreTestCase {
         coachFlow.assertLoginContinueButtonIsEnabled();
         coachFlow.submitEmailAndOpenExistingAccountLoginStep();
         mail.assertExistingAccountPrompt(account.getEmail());
-        coachFlow.openSecurityCodeRequestStep();
-        coachFlow.requestSecurityCode();
+        mail.openOtpForExistingAccount();
         coachFlow.assertOtpScreenIsDisplayedForEmail(account.getEmail());
         coachFlow.typeSecurityCode(account.getOtp());
         coachFlow.completeAuthorizationAfterSecurityCode();
@@ -131,8 +141,8 @@ public class TestModelAutomationTests extends CoreTestCase {
     @Test
     @Issue("COA-7950")
     @Features({@Feature("Authorization"), @Feature("Email validation")})
-    @DisplayName("COA-7950 Invalid email shows validation error and keeps Continue disabled")
-    @Description("Enters an invalid email, verifies the validation error and confirms that Continue remains disabled.")
+    @DisplayName("COA-7950 Invalid email keeps Continue disabled and cannot submit the form")
+    @Description("Enters an invalid email, finishes editing and verifies that Continue remains disabled and cannot advance the mail form. A separate validation-error message is not required by the approved iOS UX.")
     @Step("Start COA-7950")
     @Severity(SeverityLevel.CRITICAL)
     public void test03Coa7950InvalidEmailIsRejected() throws Exception {
@@ -144,7 +154,6 @@ public class TestModelAutomationTests extends CoreTestCase {
         mail.finishMailEditing();
         coachFlow.assertLoginContinueButtonIsDisabled();
         mail.assertDisabledMailContinueIsNoOp();
-        coachFlow.assertLoginValidationErrorIsDisplayed();
         new iOSTestAccountPageObject(driver).preserveAnonymousMailProfile();
     }
 

@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
 
 /** My Programs in the program activation experiment. */
 public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
-    private static final String SELECTOR_TITLE = "id:My programs";
+    static final String SELECTOR_TITLE = "id:My programs";
     private static final String MAIN_JOURNEY = "id:MAIN JOURNEY";
     private static final String SHEET_GRABBER = "id:Sheet Grabber";
     private static final String ACTIVE_MARK = "xpath://XCUIElementTypeStaticText[@name='✓' and @visible='true']";
@@ -43,11 +43,41 @@ public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
     @Override
     @Step("Open My Programs from Today")
     public void openProgramSelector() {
+        tapProgramSelector(false);
+        waitForMyPrograms();
+    }
+
+    /** The existing Daily Plan adapter must also support builds with the legacy sheet. */
+    public void openCompatibleProgramSelector() {
+        tapProgramSelector(true);
+        createWait(15).withMessage("Neither My Programs nor the legacy program selector opened")
+                .until(ignored -> {
+                    assertCoachForeground();
+                    return isOpen() || isElementVisible("id:ProgramSelectionCardView");
+                });
+        if (isOpen()) waitForMyPrograms();
+    }
+
+    public boolean isOpen() { return isElementVisible(SELECTOR_TITLE); }
+
+    private void tapProgramSelector(boolean preferHeaderTitle) {
         assertCoachForeground();
+        if (!isElementPresent(TEST_ID_DAILY_PLAN_DAY) && !isElementPresent(CURRENT_DAY_LABEL)
+                && isElementVisible(TAB_TODAY)
+                && (isElementVisible(TEST_ID_ACTIVE_PROGRAM) || isElementVisible(ACTIVE_PROGRAM_TITLE))) {
+            // The sticky programme title survives while the day header is virtualized.
+            // Reuse Today navigation's existing bounded header recovery before its snapshot.
+            openTodayTab();
+        }
         dailyCounters.put(getActiveProgramName(), getCurrentDayLabel());
         if (isElementVisible(TEST_ID_DAILY_PLAN_PROGRAM_SELECTOR)) {
             new iOSCoachFlowPageObject(driver).tapHittableControl(new String[]{TEST_ID_DAILY_PLAN_PROGRAM_SELECTOR},
                     "Cannot tap the identified program selector", 10);
+        } else if (preferHeaderTitle && (isElementVisible(TEST_ID_ACTIVE_PROGRAM) || isElementVisible(ACTIVE_PROGRAM_TITLE))) {
+            // Fixture preparation can open the same sheet through its title.
+            // Explicit My Programs checks retain the chevron's own hit-area assertion.
+            new iOSCoachFlowPageObject(driver).tapHittableControl(new String[]{TEST_ID_ACTIVE_PROGRAM, ACTIVE_PROGRAM_TITLE},
+                    "Cannot open the program selector from the Today header title", 10);
         } else if (isElementVisible(HEADER_CHEVRON)) {
             Rectangle target = waitForElementVisible(HEADER_CHEVRON, "Program selector chevron is absent", 10).getRect();
             Map<String, Object> tap = new HashMap<>();
@@ -58,6 +88,9 @@ public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
             new iOSCoachFlowPageObject(driver).tapHittableControl(new String[]{TEST_ID_ACTIVE_PROGRAM, ACTIVE_PROGRAM_TITLE},
                     "Cannot open the program selector from the Today header", 10);
         }
+    }
+
+    private void waitForMyPrograms() {
         createWait(15).withMessage("My Programs did not open. Check the test profile's A/B group").until(ignored -> {
             assertCoachForeground();
             return isElementVisible(SELECTOR_TITLE);
@@ -132,6 +165,31 @@ public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
             if (!isElementVisible(ACTIVE_PROGRAM_TITLE) && !isElementVisible(TEST_ID_ACTIVE_PROGRAM)) return false;
             return title.equals(getActiveProgramName());
         });
+    }
+
+    /** Fixture selection accepts the observed first-switch confirmation, then verifies Today. */
+    public void selectSavedProgram(String title) {
+        String row = PROGRAM_LIST + "//XCUIElementTypeStaticText[@name=" + Quotes.escape(title) + "]";
+        Rectangle sheet = grabberBounds();
+        Rectangle list = listBounds();
+        for (int attempt = 0; attempt < 12 && !isElementVisible(row); attempt++) {
+            scrollRows(sheet, list.y, list.y + list.height, true);
+        }
+        waitForElementAndClick(row, "Saved program is not visible in My Programs: " + title, 10);
+        ProgramSwitchFeaturePageObject tutorial = new ProgramSwitchFeaturePageObject(driver);
+        createWait(20).withMessage("My Programs did not switch Today to " + title).until(ignored -> {
+            if (tutorial.isConfirmationVisible()) tutorial.confirmSwitch();
+            tutorial.dismissProgramTooltipsIfPresent();
+            return !isOpen() && isElementVisible(ACTIVE_PROGRAM_TITLE)
+                    && title.equalsIgnoreCase(getActiveProgramName());
+        });
+    }
+
+    public List<String> getSavedProgramNames() {
+        String titles = PROGRAM_LIST + "//XCUIElementTypeOther[XCUIElementTypeStaticText["
+                + "starts-with(@name,'STAGE ') or starts-with(@name,'DAY ')"
+                + " or @name='Completed' or @name='COMPLETED']]/XCUIElementTypeStaticText[1]";
+        return new iOSProgramListReader(driver).collect(titles, PROGRAM_LIST, false);
     }
 
     public void chooseSavedProgram(String title, boolean confirmationExpected) {

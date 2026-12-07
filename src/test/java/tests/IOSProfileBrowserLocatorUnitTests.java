@@ -81,7 +81,7 @@ public class IOSProfileBrowserLocatorUnitTests {
     }
 
     @Test public void supportedSafariCloseControlsRemainRecognized() throws Exception {
-        for (String label : new String[]{"Close", "Done", "Закрыть", "profile_browser_close"}) {
+        for (String label : new String[]{"Close", "Done", "Готово", "Закрыть", "profile_browser_close"}) {
             Assert.assertEquals(label, 1, matches("<XCUIElementTypeButton name='" + label + "'/>",
                     new Locators().close()));
         }

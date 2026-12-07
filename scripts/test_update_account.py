@@ -60,6 +60,53 @@ class UpdateAccountEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "endpoint"):
                 evidence.verified_headers(blob, evidence.ANDROID_HOST, UID, time.time())
 
+    def test_program_catalog_auth_requires_explicit_boolean_opt_in(self):
+        blob = request_blob(path="/api/v1/coachprogram/catalog/v4/")
+        for enabled in (False, None, "true", 1):
+            with self.assertRaisesRegex(RuntimeError, "endpoint"):
+                evidence.verified_headers(blob, evidence.ANDROID_HOST, UID, time.time(),
+                                          allow_program_catalog=enabled)
+        self.assertEqual({"Authorization"}, set(evidence.verified_headers(
+            blob, evidence.ANDROID_HOST, UID, time.time(), allow_program_catalog=True)))
+
+    def test_catalog_opt_in_never_relaxes_host_route_uid_or_expiry_guards(self):
+        route = "/api/v1/coachprogram/catalog/v4/"
+        for blob in (request_blob(path=route, host="https://wrong.example"),
+                     request_blob(path="/api/v1/coachprogram/catalog/v3/"),
+                     request_blob(path=route + "#fragment"),
+                     request_blob(path=route, uid="another"),
+                     request_blob(path=route, expiry=time.time() - 1),
+                     request_blob(path=route, expiry=True)):
+            with self.assertRaises(RuntimeError):
+                evidence.verified_headers(blob, evidence.ANDROID_HOST, UID, time.time(),
+                                          allow_program_catalog=True)
+
+    def test_catalog_token_must_also_have_the_same_subject(self):
+        request = plistlib.loads(request_blob(path="/api/v1/coachprogram/catalog/v4/"))
+        claims = {"user_id": UID, "sub": "another", "exp": time.time() + 300}
+        token = "header." + base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=") + ".signature"
+        request["Array"][1]["Authorization"] = "FirebaseToken " + token
+        with self.assertRaisesRegex(RuntimeError, "another account"):
+            evidence.verified_headers(plistlib.dumps(request), evidence.ANDROID_HOST, UID, time.time(),
+                                      allow_program_catalog=True)
+
+    def test_catalog_only_cache_can_be_read_without_changing_update_default_or_database(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Cache.db"
+            with closing(sqlite3.connect(path)) as connection, connection:
+                connection.execute("CREATE TABLE cfurl_cache_response(entry_ID INTEGER, request_key TEXT)")
+                connection.execute("CREATE TABLE cfurl_cache_blob_data(entry_ID INTEGER, request_object BLOB)")
+                url = evidence.ANDROID_HOST + "/api/v1/coachprogram/catalog/v4/"
+                connection.execute("INSERT INTO cfurl_cache_response VALUES (1,?)", (url,))
+                connection.execute("INSERT INTO cfurl_cache_blob_data VALUES (1,?)",
+                                   (request_blob(path="/api/v1/coachprogram/catalog/v4/"),))
+            before = path.read_bytes()
+            with self.assertRaisesRegex(RuntimeError, "No valid"):
+                evidence.cached_headers(path, evidence.ANDROID_HOST, UID)
+            self.assertEqual({"Authorization"}, set(evidence.cached_headers(
+                path, evidence.ANDROID_HOST, UID, allow_program_catalog=True)))
+            self.assertEqual(before, path.read_bytes())
+
     def test_missing_or_string_subscription_cannot_pass(self):
         for state in [{}, {"active": "true"}, {"active": None}]:
             opener = MagicMock()

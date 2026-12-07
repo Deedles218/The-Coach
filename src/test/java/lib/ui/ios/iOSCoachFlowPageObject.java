@@ -7,6 +7,7 @@ import java.io.IOException;
 import io.qameta.allure.Step;
 import org.junit.Assert;
 import org.openqa.selenium.Alert;
+import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.Rectangle;
 import org.openqa.selenium.StaleElementReferenceException;
@@ -22,6 +23,7 @@ import java.util.Map;
 
 public class iOSCoachFlowPageObject extends CoachFlowPageObject {
     private boolean preparingExistingProgressAccount;
+    private String requestedLoginEmail;
     private static final String EXPLORE_WELCOME = "id:Welcome to Explore ✨";
     private static final String EXPLORE_WELCOME_CONFIRM = "id:SOUNDS GREAT";
     private static final String EXPLORE_WELCOME_FALLBACK =
@@ -110,7 +112,7 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
         PROFILE_TERMS_SCREEN = "xpath://XCUIElementTypeStaticText[@name='The Coach — Terms of Service']";
         PROFILE_BROWSER_CLOSE_BUTTON = "xpath://XCUIElementTypeOther[@name='TopBrowserBar']"
                 + "//XCUIElementTypeButton[@name='Close' or @name='Закрыть']"
-                + " | //XCUIElementTypeButton[@name='Close' or @name='Done' or @name='Закрыть'"
+                + " | //XCUIElementTypeButton[@name='Close' or @name='Done' or @name='Готово' or @name='Закрыть'"
                 + " or @name='profile_browser_close']";
         PROFILE_SUBSCREEN_BACK_BUTTON = "xpath://XCUIElementTypeButton[@visible='true' and "
                 + "(@name='BackButton' or @name='navBarRoundBack' or @name='Back')]"
@@ -150,7 +152,9 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
         NOTIFICATION_PROMPT_TITLE = "xpath://XCUIElementTypeStaticText[@name='Allow notifications to stay on track' "
                 + "or @name='Let The Coach support you']";
         NOTIFICATION_PROMPT_ALLOW_BUTTON = "xpath://XCUIElementTypeButton[@name='push_permission_allow' "
-                + "or @name='REMIND ME TO PRACTICE']";
+                + "or @name='REMIND ME TO PRACTICE']"
+                + " | //XCUIElementTypeStaticText[@name='Allow notifications to stay on track' and @visible='true']"
+                + "/../XCUIElementTypeButton[@name='Allow' and @visible='true']";
         NOTIFICATION_PROMPT_CLOSE_BUTTON = "xpath://XCUIElementTypeStaticText[@name='Allow notifications to stay on track']/../XCUIElementTypeButton[1] "
                 + "| //XCUIElementTypeButton[@name='MAYBE LATER']";
         SYSTEM_NOTIFICATION_PERMISSION_ALLOW_BUTTON = "id:Allow";
@@ -220,7 +224,45 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
         input.sendKeys(email);
         createWait(10).withMessage("iOS login email field did not retain the entered value")
                 .until(ignored -> email.equals(input.getAttribute("value")));
+        requestedLoginEmail = email.indexOf('@') > 0 ? email : null;
         hideKeyboardIfPossible();
+    }
+
+    @Override
+    public void assertOtpScreenIsDisplayedForEmail(String email) {
+        waitForFirstElementPresent(new String[]{TEST_ID_OTP_SCREEN, OTP_SCREEN_TITLE},
+                "Security code screen is not displayed", 10);
+        waitForElementPresent(OTP_EMAIL_SENT_TEXT.replace("{EMAIL}", email),
+                "OTP email confirmation text is not displayed for the requested account", 10);
+        createWait(10).withMessage("Resend code control is absent or hidden outside the iOS keyboard")
+                .until(ignored -> {
+                    for (String locator : new String[]{TEST_ID_OTP_RESEND, OTP_RESEND_CODE_BUTTON}) {
+                        for (WebElement resend : driver.findElements(getLocatorByString(locator))) {
+                            try {
+                                if (resend.isDisplayed()) return true;
+                                if (isElementEnabled(resend) && isCoveredByVisibleKeyboard(resend)) return true;
+                            } catch (StaleElementReferenceException rerendered) {
+                                // Reacquire the form and keyboard on the next explicit-wait poll.
+                            }
+                        }
+                    }
+                    return false;
+                });
+        // The small-screen number pad can cover Resend while OTP entry is ready.
+        // resendSecurityCode still requires the actual visible, enabled action.
+    }
+
+    private boolean isCoveredByVisibleKeyboard(WebElement control) {
+        Rectangle bounds = control.getRect();
+        if (bounds.width <= 0 || bounds.height <= 0) return false;
+        for (WebElement keyboard : driver.findElements(By.className("XCUIElementTypeKeyboard"))) {
+            if (!keyboard.isDisplayed()) continue;
+            Rectangle cover = keyboard.getRect();
+            if (bounds.x >= cover.x && bounds.y >= cover.y
+                    && bounds.x + bounds.width <= cover.x + cover.width
+                    && bounds.y + bounds.height <= cover.y + cover.height) return true;
+        }
+        return false;
     }
 
     // No @Step: the argument is a credential and must not enter Allure parameters.
@@ -230,12 +272,16 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
 
     // A web-paid deferred session may still require email confirmation (COA-6802).
     public void assertProfileForEmail(String email, boolean requireConfirmedEmail) {
-        String nickname = email.substring(0, email.indexOf('@'));
-        waitForElementVisible("xpath://XCUIElementTypeStaticText[@name="
-                        + org.openqa.selenium.support.ui.Quotes.escape(nickname) + "]",
+        waitForElementVisible(profileNicknameLocator(email),
                 "The configured account identity did not restore in Profile", 30);
         Assert.assertFalse("Profile is still anonymous after OTP; restore the account fixture",
                 isElementVisible("id:CONNECT") || (requireConfirmedEmail && isElementVisible("id:CONFIRM")));
+    }
+
+    private static String profileNicknameLocator(String email) {
+        String nickname = email.substring(0, email.indexOf('@'));
+        return "xpath://XCUIElementTypeStaticText[@name="
+                + org.openqa.selenium.support.ui.Quotes.escape(nickname) + "]";
     }
 
     @Override
@@ -314,10 +360,12 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
                         || isElementVisible(CLOSE_LOGIN_BUTTON) || isElementVisible(ONBOARDING_BACK_BUTTON)
                         || isElementVisible(PDF_GUIDE_UPSELL_TITLE) || isElementVisible(NOTIFICATION_PROMPT_TITLE)
                         || isElementVisible(CONNECT_EMAIL_PROMPT_TITLE)
+                        || isInterruptedProgramIntroductionVisible()
                         || new iOSOnboardingPageObject(driver).isPaywallVisible()
                         || isExploreWelcomeVisible()
                         || isElementVisible(PROGRAM_DISCOVERY_HINT)
                         || isElementVisible("id:ProgramSelectionCardView")
+                        || isElementVisible(IOSMyProgramsPageObject.SELECTOR_TITLE)
                         || isElementVisible(CONTENT_PROMO_TITLE)
                         || new iOSDailyPlanPageObject(driver).isDailyLessonVisible()
                         || new iOSDailyPlanPageObject(driver).isKegelExerciseFlowVisible()
@@ -328,7 +376,26 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
                         || isElementVisible("id:navBarRoundBack");
         });
         closeProgramScreensIfPresent();
+        returnFromInterruptedProgramIntroductionIfPresent();
         super.ensureLoggedOutOnStartScreen();
+    }
+
+    private boolean isInterruptedProgramIntroductionVisible() {
+        return isElementVisible("id:Based on your answers, we've chosen a journey for you.")
+                && isElementVisible("id:" + IOSProgramSelectionPageObject.RECOMMENDATION_TITLE);
+    }
+
+    private void returnFromInterruptedProgramIntroductionIfPresent() {
+        if (!isInterruptedProgramIntroductionVisible()) return;
+        // This mandatory introduction has no Back/Close action. A normal cold
+        // launch returns its entry surface without accepting or assigning Main.
+        restartCoachPreservingData();
+        createWait(30).withMessage("Interrupted programme introduction did not return to a normal entry after restart; Main was not assigned")
+                .until(ignored -> !isInterruptedProgramIntroductionVisible()
+                        && (isElementVisible(START_SCREEN_TITLE) || isElementVisible(TEST_ID_START_SCREEN)
+                            || isAuthorizedDashboardVisible() || isProfileContentReady()
+                            || isElementVisible(CLOSE_LOGIN_BUTTON) || isElementVisible(ONBOARDING_BACK_BUTTON)));
+        returnFromUnfinishedQuestionnaireIfPresent();
     }
 
     @Override
@@ -421,13 +488,30 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
 
     @Override
     public void waitForAuthorizedDashboard() {
+        try {
+            waitForAuthorizedToday();
+        } finally {
+            requestedLoginEmail = null;
+        }
+    }
+
+    private void waitForAuthorizedToday() {
         boolean prepareQuestionnaire = preparingExistingProgressAccount
                 && Boolean.getBoolean("coach.ios.preparePostAuthQuestionnaire");
-        createWait(30).withMessage("Authorization opened neither Today nor the goal questionnaire")
+        createWait(30).withMessage("Authorization opened neither Today, the requested Profile nor the goal questionnaire")
                 .until(ignored -> {
                     closePostAuthPopupsIfPresent();
-                    return isAuthorizedDashboardVisible() || isElementVisible(ONBOARDING_GOALS_TITLE);
+                    return isAuthorizedDashboardVisible() || isRequestedLoginProfileVisible()
+                            || isElementVisible(ONBOARDING_GOALS_TITLE);
                 });
+        if (isRequestedLoginProfileVisible()) {
+            openToday();
+            createWait(30).withMessage("The requested Profile did not return to a loaded Today")
+                    .until(ignored -> {
+                        closePostAuthPopupsIfPresent();
+                        return isAuthorizedDashboardVisible();
+                    });
+        }
         boolean loginGoals = isElementVisible(ONBOARDING_GOALS_TITLE);
         if (loginGoals) {
             String goal = System.getProperty("coach.ios.postAuthGoal");
@@ -452,6 +536,14 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
             closePostAuthPopupsIfPresent();
             return isAuthorizedDashboardVisible();
         });
+    }
+
+    private boolean isRequestedLoginProfileVisible() {
+        return requestedLoginEmail != null && isProfileContentReady()
+                && !isElementVisible(OTP_SCREEN_TITLE) && !isElementVisible(LOGIN_SCREEN_TITLE)
+                && !isElementVisible(START_SCREEN_TITLE)
+                && !isElementVisible("id:CONNECT") && !isElementVisible("id:CONFIRM")
+                && isElementVisible(profileNicknameLocator(requestedLoginEmail));
     }
 
     protected void completePostLoginGoals(String goal) {
@@ -539,7 +631,13 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
 
     private void closePostAuthPopupsIfPresent() {
         closeLoginWalkthroughIfPresent();
-        if (preparingExistingProgressAccount) closeExistingAccountOffersIfPresent();
+        if (preparingExistingProgressAccount) {
+            closeExistingAccountOffersIfPresent();
+            if (isElementVisible(PROGRAM_DISCOVERY_HINT)) {
+                closeProgramDiscoveryHintIfPresent();
+                closeProgramSelectorIfPresent();
+            }
+        }
         closeContentPromoIfPresent();
         closePartnerPromoIfPresent();
         closeStartupPromptsIfPresent();
@@ -670,7 +768,7 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
             dismissProfileBrowser();
         } catch (TimeoutException closeFailure) {
             if (!isElementVisible(browser)) return;
-            restartAfterBrowserDismissalFailure();
+            restartCoachPreservingData();
             waitForElementNotVisible(browser, "Browser survived the recovery restart", 10);
         }
     }
@@ -696,8 +794,8 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
                         || isElementVisible(PROFILE_FAQ_SCREEN) || isElementVisible(PROFILE_TERMS_SCREEN)));
     }
 
-    @Step("Recover from an unresponsive browser by restarting Coach without clearing its data")
-    private void restartAfterBrowserDismissalFailure() {
+    @Step("Restart Coach without clearing its data")
+    private void restartCoachPreservingData() {
         Map<String, Object> args = new HashMap<>();
         args.put("bundleId", Platform.getInstance().getIOSBundleId());
         ((JavascriptExecutor) driver).executeScript("mobile: terminateApp", args);
@@ -803,7 +901,8 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
     }
 
     private void closeProgramSelectorIfPresent() {
-        if (isElementVisible("id:ProgramSelectionCardView")) {
+        if (isElementVisible("id:ProgramSelectionCardView")
+                || isElementVisible(IOSMyProgramsPageObject.SELECTOR_TITLE)) {
             new iOSProgramSelectorPageObject(driver).swipeSelectorDown();
         }
     }

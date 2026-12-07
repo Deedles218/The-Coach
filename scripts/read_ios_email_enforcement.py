@@ -55,7 +55,7 @@ def installed_build(device, bundle, folder):
         return build_metadata(plistlib.loads((app / 'Info.plist').read_bytes()), bundle)
     output = folder / 'apps.json'
     command('xcrun', 'devicectl', 'device', 'info', 'apps', '--device', device,
-            '--json-output', str(output), '--quiet')
+            '--include-default-apps', '--json-output', str(output), '--quiet')
     apps = json.loads(output.read_text())['result']['apps']
     matches = [app for app in apps if app.get('bundleIdentifier') == bundle]
     if len(matches) != 1:

@@ -50,7 +50,7 @@ def read_android(serial, expected_uid):
     return {"uid": uid, "subscriptionActive": active}
 
 
-def verified_headers(blob, host, uid, now):
+def verified_headers(blob, host, uid, now, allow_program_catalog=False):
     request = plistlib.loads(blob)
     if request.get("Version") != 9 or not isinstance(request.get("Array"), list):
         raise RuntimeError("Unsupported iOS request metadata")
@@ -59,8 +59,11 @@ def verified_headers(blob, host, uid, now):
     if len(urls) != 1:
         raise RuntimeError("Ambiguous cached request URL")
     parsed = urllib.parse.urlsplit(urls[0])
+    endpoints = ("/api/v1/user/", "/api/v1/daily_program/v2/")
+    if allow_program_catalog is True:
+        endpoints += ("/api/v1/coachprogram/catalog/v4/",)
     if (parsed.scheme + "://" + parsed.netloc != host or parsed.fragment
-            or parsed.path not in ("/api/v1/user/", "/api/v1/daily_program/v2/")):
+            or parsed.path not in endpoints):
         raise RuntimeError("Cached request has an unexpected endpoint")
     sources = [item for item in items if isinstance(item, dict) and "Authorization" in item]
     if len(sources) != 1:
@@ -83,7 +86,7 @@ def verified_headers(blob, host, uid, now):
     return {"Authorization": authorization}
 
 
-def cached_headers(database, host, uid):
+def cached_headers(database, host, uid, allow_program_catalog=False):
     database = Path(database).resolve()
     if not database.is_file():
         raise RuntimeError("iOS authenticated URL cache is missing")
@@ -95,7 +98,7 @@ def cached_headers(database, host, uid):
             (host + "/api/v1/%",)).fetchall()
     for (blob,) in rows:
         try:
-            return verified_headers(blob, host, uid, time.time())
+            return verified_headers(blob, host, uid, time.time(), allow_program_catalog=allow_program_catalog)
         except (ValueError, TypeError, KeyError, RuntimeError, plistlib.InvalidFileException):
             continue
     raise RuntimeError("No valid current-account iOS session in URL cache; log in first")

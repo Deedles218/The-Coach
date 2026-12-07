@@ -26,6 +26,10 @@ public class IOSExploreLocatorUnitTests {
         String readiness() { return RECOMMENDED_SECTION; }
         String firstTitle() { return FIRST_PROGRAM_TITLE; }
         String lastTitle() { return LAST_RECOMMENDED_PROGRAM_TITLE; }
+        String programCard(String title) { return programCardWithTitleLocator(title); }
+        String detailTitle() { return PROGRAM_DETAIL_TITLE; }
+        String detailContent() { return PROGRAM_DETAIL_CONTENT; }
+        String detailClose() { return PROGRAM_DETAIL_CLOSE_BUTTON; }
     }
 
     private String[] variantLocators(boolean forHer) {
@@ -39,7 +43,7 @@ public class IOSExploreLocatorUnitTests {
             Locators page = new Locators();
             return new String[]{iOSExplorePageObject.programTitlesLocator(),
                     iOSExplorePageObject.programCollectionLocator(), page.readiness(),
-                    page.firstTitle(), page.lastTitle()};
+                    page.firstTitle(), page.lastTitle(), page.programCard("Sex Is a Skill")};
         } finally {
             if (previous == null) System.clearProperty("ios.bundleId");
             else System.setProperty("ios.bundleId", previous);
@@ -135,5 +139,51 @@ public class IOSExploreLocatorUnitTests {
         String headed = FOR_HER_CAROUSEL.replace("<XCUIElementTypeCollectionView>",
                 "<XCUIElementTypeStaticText name='Browse Programs'/><XCUIElementTypeCollectionView>");
         for (String locator : male) Assert.assertEquals(1, select(headed, locator).getLength());
+    }
+
+    private static final String CURRENT_DETAIL = "<XCUIElementTypeOther>"
+            + "<XCUIElementTypeScrollView><XCUIElementTypeOther><XCUIElementTypeOther>"
+            + "<XCUIElementTypeStaticText name='Sex Is a Skill' visible='true'/>"
+            + "<XCUIElementTypeStaticText name='Great sex starts with knowing your own body.' visible='true'/>"
+            + "<XCUIElementTypeStaticText name='A modern education program with a full description.' visible='true'/>"
+            + "<XCUIElementTypeOther/></XCUIElementTypeOther></XCUIElementTypeOther></XCUIElementTypeScrollView>"
+            + "<XCUIElementTypeButton name='ic outline chevron left' visible='true'/>"
+            + "<XCUIElementTypeButton name='ic outline settings' visible='true'/>"
+            + "<XCUIElementTypeOther><XCUIElementTypeButton name='Add to daily plan'/></XCUIElementTypeOther>"
+            + "</XCUIElementTypeOther>";
+
+    @Test public void currentDetailRequiresItsTitleDescriptionAndNativeNavigation() throws Exception {
+        Locators page = new Locators();
+        Assert.assertEquals(1, select(CURRENT_DETAIL, page.detailTitle()).getLength());
+        Assert.assertEquals(1, select(CURRENT_DETAIL, page.detailContent()).getLength());
+        Assert.assertEquals(1, select(CURRENT_DETAIL, page.detailClose()).getLength());
+    }
+
+    @Test public void ordinaryBackAndDescriptionDoNotImpersonateProgramDetails() throws Exception {
+        Locators page = new Locators();
+        for (String xml : new String[]{FOR_HER_CAROUSEL,
+                CURRENT_DETAIL.replace("name='ic outline settings'", "name='Unrelated'"),
+                CURRENT_DETAIL.replace("name='ic outline chevron left'", "name='Unrelated'")}) {
+            Assert.assertEquals(0, select(xml, page.detailTitle()).getLength());
+            Assert.assertEquals(0, select(xml, page.detailContent()).getLength());
+            Assert.assertEquals(0, select(xml, page.detailClose()).getLength());
+        }
+    }
+
+    @Test public void missingDescriptionDoesNotSatisfyDetailReadiness() throws Exception {
+        Locators page = new Locators();
+        String xml = CURRENT_DETAIL.replace("A modern education program with a full description.", " ");
+        Assert.assertEquals(0, select(xml, page.detailContent()).getLength());
+        Assert.assertEquals(1, select(xml, page.detailClose()).getLength());
+    }
+
+    @Test public void legacyDetailMarkersAndCloseRemainSupported() throws Exception {
+        Locators page = new Locators();
+        String xml = "<XCUIElementTypeOther name='NewCoachProgramHeaderView'/>"
+                + "<XCUIElementTypeOther name='DailyDaySwitcherView'/>"
+                + "<XCUIElementTypeButton name='CloseRoundBlack'/>";
+        Assert.assertEquals(1, select(xml, page.detailTitle()).getLength());
+        Assert.assertEquals(1, select(xml, page.detailContent()).getLength());
+        Assert.assertEquals(1, select(xml, page.detailClose()).getLength());
     }
 }

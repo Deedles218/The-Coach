@@ -204,6 +204,22 @@ public final class IOSProgramSelectionPageObject extends MainPageObject {
         }
     }
 
+    @Step("Read the recommended Main Journey before accepting it")
+    public String showMyJourney() {
+        openRecommendation();
+        waitForElementVisible("id:SOUNDS GOOD", "Recommendation did not become ready", 20);
+        waitForElementVisible("id:CHOOSE A DIFFERENT JOURNEY", "Recommendation has no alternative action", 10);
+        // The observed recommendation text block contains title, tagline and description.
+        // Statistics and coach notes are separate blocks, never alternative titles.
+        List<WebElement> titles = driver.findElements(By.xpath(
+                "//XCUIElementTypeScrollView//XCUIElementTypeOther[count(XCUIElementTypeStaticText)>=3]"
+                        + "/XCUIElementTypeStaticText[1][@visible='true']"));
+        Assert.assertEquals("Recommendation must identify exactly one Main Journey", 1, titles.size());
+        String title = titles.get(0).getAttribute("name");
+        Assert.assertTrue("Recommendation title is empty", title != null && !title.trim().isEmpty());
+        return title.trim();
+    }
+
     private void openSecondaryAfterMain(String main) {
         waitForElementVisible("id:CHOOSE ADDITIONAL JOURNEYS", "Main confirmation did not open interstitial 2", 20);
         waitForElementVisible("xpath://XCUIElementTypeStaticText[contains(@name,'Your main journey is set:')"

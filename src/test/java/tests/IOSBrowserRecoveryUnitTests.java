@@ -4,18 +4,155 @@ import lib.ui.ios.iOSCoachFlowPageObject;
 import org.junit.Assert;
 import org.junit.Test;
 import org.openqa.selenium.Rectangle;
+import org.openqa.selenium.By;
+import org.openqa.selenium.NoAlertPresentException;
+import org.openqa.selenium.NoSuchElementException;
 import org.openqa.selenium.TimeoutException;
+import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebDriverException;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.remote.RemoteWebDriver;
 import org.openqa.selenium.remote.RemoteWebElement;
+import org.openqa.selenium.support.ui.WebDriverWait;
 
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
 /** Offline checks: restart is recovery-only and never hides a close failure. */
 public class IOSBrowserRecoveryUnitTests {
+    private static class EntryDriver extends Driver {
+        Entry flow;
+        boolean terminated;
+        boolean restartWorks = true;
+        boolean restartToDashboard;
+
+        @Override public List<WebElement> findElements(By by) { return Collections.emptyList(); }
+        @Override public WebElement findElement(By by) { throw new NoSuchElementException(by.toString()); }
+        @Override public WebDriver.TargetLocator switchTo() {
+            return (WebDriver.TargetLocator) java.lang.reflect.Proxy.newProxyInstance(
+                    WebDriver.TargetLocator.class.getClassLoader(), new Class<?>[]{WebDriver.TargetLocator.class},
+                    (proxy, method, args) -> {
+                        if ("alert".equals(method.getName())) throw new NoAlertPresentException("No native alert");
+                        throw new UnsupportedOperationException("Unexpected entry navigation: " + method.getName());
+                    });
+        }
+        @Override public Object executeScript(String script, Object... args) {
+            Object result = super.executeScript(script, args);
+            if ("mobile: terminateApp".equals(script)) terminated = true;
+            if ("mobile: activateApp".equals(script) && terminated && restartWorks) {
+                flow.intro = false;
+                flow.welcome = !restartToDashboard;
+                flow.dashboard = restartToDashboard;
+            }
+            return result;
+        }
+    }
+
+    private static class Entry extends iOSCoachFlowPageObject {
+        final EntryDriver fake;
+        boolean intro = true;
+        boolean heading = true;
+        boolean action = true;
+        boolean welcome;
+        boolean dashboard;
+        boolean profile;
+        boolean checkedWelcome;
+        int logouts;
+        Entry() { this(new EntryDriver()); }
+        Entry(EntryDriver driver) { super(driver); fake = driver; driver.flow = this; }
+        @Override public WebDriverWait createWait(long timeout) { return new WebDriverWait(driver, Duration.ZERO); }
+        @Override public void activateAppIfPossible() { }
+        @Override public void closePdfGuideUpsellIfPresent() { }
+        @Override public void closeNotificationPromptIfPresent() { }
+        @Override public void closeConnectEmailPromptIfPresent() { }
+        @Override public boolean isElementVisible(String locator) {
+            if ("id:Based on your answers, we've chosen a journey for you.".equals(locator)) return intro && heading;
+            if ("id:SHOW MY JOURNEY".equals(locator)) return intro && action;
+            if (START_SCREEN_TITLE.equals(locator) || TEST_ID_START_SCREEN.equals(locator)) return welcome;
+            if (PROFILE_SCREEN.equals(locator) || TEST_ID_PROFILE_SCREEN.equals(locator)) return profile;
+            return dashboard && (TAB_TODAY.equals(locator) || TEST_ID_TODAY_TAB.equals(locator)
+                    || AUTHORIZED_DASHBOARD_MARKER.equals(locator) || PROFILE_BUTTON_LEGACY.equals(locator)
+                    || "id:DailyPlanItem".equals(locator));
+        }
+        @Override public boolean isElementPresent(String locator) { return isElementVisible(locator); }
+        @Override public WebElement waitForElementAndClick(String locator, String message, long timeout) {
+            Assert.fail("Entry cleanup must not select a journey or answer onboarding: " + locator);
+            return null;
+        }
+        @Override public void waitForStartScreen() {
+            Assert.assertTrue("Cleanup must finish on the actual Welcome", welcome);
+            checkedWelcome = true;
+        }
+        @Override public void openToday() { Assert.assertTrue(dashboard); }
+        @Override public void openProfile() { dashboard = false; profile = true; }
+        @Override public void logOut() { logouts++; profile = false; welcome = true; waitForStartScreen(); }
+    }
+
+    @Test public void interruptedJourneyReturnsToWelcomeWithoutSelectingMain() {
+        Entry entry = new Entry();
+        entry.ensureLoggedOutOnStartScreen();
+        Assert.assertTrue(entry.checkedWelcome);
+        Assert.assertEquals(0, entry.logouts);
+        Assert.assertEquals(java.util.Arrays.asList("mobile: terminateApp", "mobile: activateApp"), entry.fake.commands);
+    }
+
+    @Test public void ordinaryWelcomeDoesNotRestart() {
+        Entry entry = new Entry();
+        entry.intro = false;
+        entry.welcome = true;
+        entry.ensureLoggedOutOnStartScreen();
+        Assert.assertTrue(entry.checkedWelcome);
+        Assert.assertTrue(entry.fake.commands.isEmpty());
+    }
+
+    @Test public void journeyActionWithoutItsObservedHeadingCannotTriggerRecovery() {
+        Entry entry = new Entry();
+        entry.heading = false;
+        try {
+            entry.ensureLoggedOutOnStartScreen();
+            Assert.fail("An unrelated action is not the observed interrupted introduction");
+        } catch (TimeoutException expected) {
+            Assert.assertTrue(entry.fake.commands.isEmpty());
+            Assert.assertFalse(entry.checkedWelcome);
+        }
+    }
+
+    @Test public void introductionHeadingWithoutItsActionCannotTriggerRecovery() {
+        Entry entry = new Entry();
+        entry.action = false;
+        try {
+            entry.ensureLoggedOutOnStartScreen();
+            Assert.fail("An incomplete introduction must not trigger a restart");
+        } catch (TimeoutException expected) {
+            Assert.assertTrue(entry.fake.commands.isEmpty());
+            Assert.assertFalse(entry.checkedWelcome);
+        }
+    }
+
+    @Test public void introductionThatSurvivesRestartStillFailsSessionRecovery() {
+        Entry entry = new Entry();
+        entry.fake.restartWorks = false;
+        try {
+            entry.ensureLoggedOutOnStartScreen();
+            Assert.fail("An introduction that remains open cannot be reported as ready");
+        } catch (TimeoutException expected) {
+            Assert.assertEquals(java.util.Arrays.asList("mobile: terminateApp", "mobile: activateApp"), entry.fake.commands);
+            Assert.assertFalse(entry.checkedWelcome);
+        }
+    }
+
+    @Test public void restartReturningDashboardRetainsOrdinaryProfileLogout() {
+        Entry entry = new Entry();
+        entry.fake.restartToDashboard = true;
+        entry.ensureLoggedOutOnStartScreen();
+        Assert.assertEquals(1, entry.logouts);
+        Assert.assertTrue(entry.checkedWelcome);
+        Assert.assertEquals(java.util.Arrays.asList("mobile: terminateApp", "mobile: activateApp"), entry.fake.commands);
+    }
+
     private static class Element extends RemoteWebElement {
         boolean clicked;
         Rectangle bounds = new Rectangle(16, 62, 44, 44);

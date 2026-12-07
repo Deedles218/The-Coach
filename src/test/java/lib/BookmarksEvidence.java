@@ -70,6 +70,9 @@ public final class BookmarksEvidence {
     }
 
     public static KegelDailyPlanCard readKegelCard(String capturePath, String title, String expectedLinkType) throws IOException {
+        Assert.assertTrue("Unsupported workout type for this platform",
+                "kegel".equals(expectedLinkType) || "kegel_sport".equals(expectedLinkType)
+                        || (Platform.getInstance().isIOS() && "kegel_workout".equals(expectedLinkType)));
         Map<?, ?> payload = new Json().toType(new String(Files.readAllBytes(readable(capturePath)),
                 StandardCharsets.UTF_8), Map.class);
         Assert.assertTrue("Kegel evidence must contain the Daily Plan program_section",
@@ -100,6 +103,9 @@ public final class BookmarksEvidence {
         boolean moduleProgram = Boolean.TRUE.equals(section.get("module_program"));
         int day = positiveNumber(section.get(moduleProgram ? "module_current_day" : "day_in_program"));
         String dayLabel = moduleProgram ? "Stage " + day + " of " + positiveNumber(section.get("module_total_days")) : "Day " + day;
+        if (!moduleProgram && Platform.getInstance().isIOS() && !Boolean.FALSE.equals(section.get("show_remaining_days"))) {
+            dayLabel += " of " + positiveNumber(section.get("total_days"));
+        }
         ModuleStage position = moduleProgram ? ModuleStage.parse(nonemptyText(section.get("module_name"),
                 "Kegel fixture must identify its module"), dayLabel) : null;
         return new KegelDailyPlanCard(title, id, program, programId, day, catalogDay, dayLabel, expectedLinkType, position);

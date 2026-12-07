@@ -85,7 +85,10 @@ class Session:
                     'Current installation identity is unavailable')
             self.uid = row[0]
             copy_data(device, bundle, 'Library/Caches/' + bundle, folder / 'cache')
-            self.headers = cached_headers(folder / 'cache/Cache.db', self.host, self.uid)
+            # Before Main selection, the app may have refreshed its own token
+            # only on the catalogue. Keep all UID, expiry and host checks.
+            self.headers = cached_headers(folder / 'cache/Cache.db', self.host, self.uid,
+                                          allow_program_catalog=True)
             self.headers.update({'AppVersion': build['version'], 'BuildVersion': build['build'],
                                  'X-Gender': gender_header(bundle), 'Language': 'en',
                                  # Backend classifies iOS catalog availability by this transport marker.

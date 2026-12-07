@@ -4,6 +4,7 @@ import plistlib
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import read_ios_email_enforcement as evidence
@@ -13,6 +14,43 @@ BUNDLE = 'com.vamapps.preprod.The-Coach'
 
 
 class EmailEvidenceTests(unittest.TestCase):
+    def test_physical_inventory_finds_default_him_and_her_apps(self):
+        device = '00008030-000929442E01802E'
+        for bundle, version, build in [('com.vamapps.The-Coach', '1.16.0', '3644'),
+                                       ('com.vamapps.The-Coach-for-her', '2.3.0', '3645')]:
+            with self.subTest(bundle=bundle), tempfile.TemporaryDirectory() as temporary:
+                def inventory(*args):
+                    apps = [{'bundleIdentifier': 'com.facebook.WebDriverAgentRunner.xctrunner',
+                             'version': '1.0', 'bundleVersion': '1'}]
+                    if '--include-default-apps' in args or '--include-all-apps' in args:
+                        apps.append({'bundleIdentifier': bundle, 'version': version, 'bundleVersion': build})
+                    Path(args[args.index('--json-output') + 1]).write_text(json.dumps({'result': {'apps': apps}}))
+                    return b''
+                with patch.object(evidence, 'command', side_effect=inventory):
+                    actual = evidence.installed_build(device, bundle, Path(temporary))
+                self.assertEqual({'bundleId': bundle, 'version': version, 'build': build,
+                                  'platform': 'iphoneos'}, actual)
+
+    def test_physical_inventory_does_not_substitute_the_other_variant(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            def inventory(*args):
+                Path(args[args.index('--json-output') + 1]).write_text(json.dumps({'result': {'apps': [
+                    {'bundleIdentifier': 'com.vamapps.The-Coach-for-her', 'version': '2.3.0', 'bundleVersion': '3645'}]}}))
+                return b''
+            with patch.object(evidence, 'command', side_effect=inventory), self.assertRaisesRegex(ValueError, 'unavailable'):
+                evidence.installed_build('00008030-000929442E01802E', 'com.vamapps.The-Coach', Path(temporary))
+
+    def test_simulator_build_still_comes_from_its_app_container(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            app = Path(temporary) / 'Coach.app'; app.mkdir()
+            (app / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleIdentifier': BUNDLE,
+                'CFBundleShortVersionString': '1.13.34', 'CFBundleVersion': '3575', 'DTPlatformName': 'iphonesimulator'}))
+            with patch.object(evidence, 'command', return_value=str(app).encode()) as command:
+                result = evidence.installed_build('12345678-1234-1234-1234-123456789abc', BUNDLE, Path(temporary))
+            self.assertEqual('iphonesimulator', result['platform'])
+            command.assert_called_once_with('xcrun', 'simctl', 'get_app_container',
+                                           '12345678-1234-1234-1234-123456789abc', BUNDLE, 'app')
+
     def state(self, connected=None):
         return {'user_id': 'ios_' + UID, 'connected_email': connected,
                 'analytics_profile': {}, 'subscription': {'active': False}}

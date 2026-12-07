@@ -26,6 +26,210 @@ import java.util.Set;
 
 /** Replays the native v3 card/footer contract, including the independent Skip action. */
 public class IOSProgramSelectionFlowUnitTests {
+    @Test public void freshPushPreparationReachesThePromptAfterMainAndSummary() {
+        FlowDriver driver = new FlowDriver();
+        driver.welcome = true;
+        driver.notificationAfterSummary = true;
+        PushOnboarding page = new PushOnboarding(driver);
+        page.completeFreshJourneyToNotificationPermission();
+        Assert.assertEquals(1, page.questionnaires);
+        assertPushPromptPreserved(driver, 1);
+    }
+
+    @Test public void freshPushPreparationCanResumeTheMainIntroduction() {
+        FlowDriver driver = new FlowDriver();
+        driver.intro = true;
+        driver.notificationAfterSummary = true;
+        PushOnboarding page = new PushOnboarding(driver);
+        page.completeFreshJourneyToNotificationPermission();
+        Assert.assertEquals(0, page.questionnaires);
+        assertPushPromptPreserved(driver, 1);
+    }
+
+    @Test public void freshPushPreparationCanResumeTheReadyRecommendation() {
+        FlowDriver driver = new FlowDriver();
+        driver.recommendation = true;
+        driver.notificationAfterSummary = true;
+        PushOnboarding page = new PushOnboarding(driver);
+        page.completeFreshJourneyToNotificationPermission();
+        Assert.assertEquals(0, page.questionnaires);
+        assertPushPromptPreserved(driver, 1);
+    }
+
+    @Test public void anAlreadyOpenPushPromptDoesNotAssignAMainOrRestartTheQuestionnaire() {
+        FlowDriver driver = new FlowDriver();
+        driver.notification = true;
+        PushOnboarding page = new PushOnboarding(driver);
+        page.completeFreshJourneyToNotificationPermission();
+        Assert.assertEquals(0, page.questionnaires);
+        assertPushPromptPreserved(driver, 0);
+    }
+
+    @Test public void legacyFreshPushJourneyDoesNotInventAMainSelection() {
+        FlowDriver driver = new FlowDriver();
+        driver.welcome = true;
+        PushOnboarding page = new PushOnboarding(driver);
+        page.legacy = true;
+        page.completeFreshJourneyToNotificationPermission();
+        Assert.assertEquals(1, page.questionnaires);
+        assertPushPromptPreserved(driver, 0);
+    }
+
+    @Test public void ordinaryDailyCannotStandInForAFreshPermissionJourney() {
+        FlowDriver driver = new FlowDriver();
+        driver.legacyDaily = true;
+        try {
+            new PushOnboarding(driver).completeFreshJourneyToNotificationPermission();
+            Assert.fail("Ordinary Daily cannot prove a fresh notification prompt");
+        } catch (org.openqa.selenium.TimeoutException expected) {
+            Assert.assertTrue(driver.legacyDaily);
+            Assert.assertEquals(0, driver.acceptedMains);
+        }
+    }
+
+    @Test public void mandatoryEmailIsNotDismissedToFindAPushPrompt() {
+        FlowDriver driver = new FlowDriver();
+        driver.email = true;
+        try {
+            new PushOnboarding(driver).completeFreshJourneyToNotificationPermission();
+            Assert.fail("An unrelated mandatory form cannot prove notification readiness");
+        } catch (org.openqa.selenium.TimeoutException expected) {
+            Assert.assertTrue(driver.email);
+            Assert.assertEquals(0, driver.emailActions);
+            Assert.assertEquals(0, driver.acceptedMains);
+        }
+    }
+
+    private void assertPushPromptPreserved(FlowDriver driver, int acceptedMains) {
+        Assert.assertEquals(acceptedMains, driver.acceptedMains);
+        if (acceptedMains > 0) Assert.assertEquals("SKIP", driver.savedWith);
+        Assert.assertTrue(driver.selected.isEmpty());
+        Assert.assertTrue(driver.notification);
+        Assert.assertEquals(0, driver.notificationCloses);
+        Assert.assertEquals(0, driver.emailActions);
+    }
+
+    private static final class PushOnboarding extends lib.ui.ios.iOSOnboardingPageObject {
+        private final FlowDriver flow;
+        int questionnaires;
+        boolean legacy;
+        PushOnboarding(FlowDriver driver) { super(driver); this.flow = driver; }
+        @Override public void completeNewUserJourneyToPaywall(String goal) {
+            Assert.assertTrue("Only Welcome may start a fresh questionnaire", flow.welcome);
+            questionnaires++;
+            flow.welcome = false;
+            if (legacy) flow.notification = true;
+            else flow.intro = true;
+        }
+        @Override public org.openqa.selenium.support.ui.WebDriverWait createWait(long seconds) {
+            org.openqa.selenium.support.ui.WebDriverWait wait = new org.openqa.selenium.support.ui.WebDriverWait(
+                    driver, java.time.Duration.ofMillis(100));
+            wait.pollingEvery(java.time.Duration.ofMillis(1));
+            return wait;
+        }
+    }
+
+    @Test public void newUserEmailPreparationAcceptsTheRecommendationAndStopsAtMandatoryEmail() {
+        FlowDriver driver = new FlowDriver();
+        driver.intro = true;
+        lib.ui.ios.IOSEmailReleasePageObject email = emailPage(driver);
+        Assert.assertEquals(0, email.finishNewUserOnboarding());
+        Assert.assertEquals(1, driver.acceptedMains);
+        Assert.assertEquals("SKIP", driver.savedWith);
+        Assert.assertTrue(driver.selected.isEmpty());
+        email.assertStage(lib.EmailEnforcementFixture.Stage.N);
+        Assert.assertEquals(0, driver.emailActions);
+    }
+
+    @Test public void newUserEmailPreparationCanResumeTheReadyRecommendation() {
+        FlowDriver driver = new FlowDriver();
+        driver.recommendation = true;
+        emailPage(driver).finishNewUserOnboarding();
+        Assert.assertEquals(1, driver.acceptedMains);
+        Assert.assertTrue(driver.email);
+    }
+
+    @Test public void notificationAfterSummaryIsClosedBeforeInspectingTheMandatoryEmailForm() {
+        FlowDriver driver = new FlowDriver();
+        driver.intro = true;
+        driver.notificationAfterSummary = true;
+        lib.ui.ios.IOSEmailReleasePageObject email = emailPage(driver);
+        email.finishNewUserOnboarding();
+        Assert.assertEquals(1, driver.acceptedMains);
+        Assert.assertEquals(1, driver.notificationCloses);
+        Assert.assertFalse(driver.notification);
+        email.assertStage(lib.EmailEnforcementFixture.Stage.N);
+        Assert.assertEquals(0, driver.emailActions);
+    }
+
+    @Test public void anObservedNotificationCanBeClosedOnAnOrdinaryLaunchWithoutChoosingAMain() {
+        FlowDriver driver = new FlowDriver();
+        driver.notification = true;
+        lib.ui.ios.IOSEmailReleasePageObject email = emailPage(driver);
+        email.reachDailyWithoutDismissingRequest();
+        Assert.assertEquals(0, driver.acceptedMains);
+        Assert.assertEquals(1, driver.notificationCloses);
+        Assert.assertTrue(driver.email);
+        Assert.assertEquals(0, driver.emailActions);
+    }
+
+    @Test public void notificationAndDiscoveryTourMayOpenMyProgramsBeforeTheMandatoryEmailForm() {
+        FlowDriver driver = new FlowDriver();
+        driver.intro = true;
+        driver.notificationAfterSummary = true;
+        driver.tourAfterNotification = true;
+        lib.ui.ios.IOSEmailReleasePageObject email = emailPage(driver);
+        email.finishNewUserOnboarding();
+        Assert.assertEquals(1, driver.notificationCloses);
+        Assert.assertEquals(1, driver.tourAcknowledgements);
+        Assert.assertEquals(1, driver.selectorCloses);
+        Assert.assertEquals(1, driver.acceptedMains);
+        Assert.assertTrue(driver.selected.isEmpty());
+        email.assertStage(lib.EmailEnforcementFixture.Stage.N);
+        Assert.assertEquals(0, driver.emailActions);
+    }
+
+    @Test public void anAlreadyOpenMyProgramsSheetClosesWithoutAssigningAMainOrSubmittingEmail() {
+        FlowDriver driver = new FlowDriver();
+        driver.myPrograms = true;
+        emailPage(driver).reachDailyWithoutDismissingRequest();
+        Assert.assertEquals(1, driver.selectorCloses);
+        Assert.assertEquals(0, driver.acceptedMains);
+        Assert.assertTrue(driver.email);
+        Assert.assertEquals(0, driver.emailActions);
+    }
+
+    @Test public void anAlreadyOpenMandatoryFormIsNeitherDismissedNorSubmitted() {
+        FlowDriver driver = new FlowDriver();
+        driver.email = true;
+        emailPage(driver).finishNewUserOnboarding();
+        Assert.assertEquals(0, driver.acceptedMains);
+        Assert.assertEquals(0, driver.emailActions);
+        Assert.assertTrue(driver.email);
+    }
+
+    @Test public void legacyDailyDoesNotReceiveAnInventedMainSelection() {
+        FlowDriver driver = new FlowDriver();
+        driver.legacyDaily = true;
+        Assert.assertEquals(0, emailPage(driver).finishNewUserOnboarding());
+        Assert.assertEquals(0, driver.acceptedMains);
+        Assert.assertTrue(driver.legacyDaily);
+    }
+
+    @Test public void ambiguousRecommendationFailsBeforeAssigningAnyMain() {
+        FlowDriver driver = new FlowDriver();
+        driver.recommendation = true;
+        driver.duplicateRecommendation = true;
+        try { emailPage(driver).finishNewUserOnboarding(); Assert.fail("Ambiguous Main accepted"); }
+        catch (AssertionError expected) { Assert.assertTrue(expected.getMessage().contains("exactly one Main Journey")); }
+        Assert.assertEquals(0, driver.acceptedMains);
+        Assert.assertTrue(driver.recommendation);
+    }
+
+    private lib.ui.ios.IOSEmailReleasePageObject emailPage(FlowDriver driver) {
+        return new lib.ui.ios.IOSEmailReleasePageObject(driver, "en", new lib.ui.ios.iOSOnboardingPageObject(driver));
+    }
+
     @Test public void emptySelectionUsesSkipAndSummaryHasNoAddedOrEditAction() {
         FlowDriver driver = new FlowDriver();
         IOSProgramSelectionPageObject page = new IOSProgramSelectionPageObject(driver);
@@ -119,6 +323,12 @@ public class IOSProgramSelectionFlowUnitTests {
 
     private static final class FlowDriver extends RemoteWebDriver {
         final Set<String> selected = new LinkedHashSet<>();
+        boolean welcome, intro, recommendation, interstitial, email, legacyDaily, duplicateRecommendation;
+        boolean notification, notificationAfterSummary;
+        boolean tourAfterNotification, discoveryTour, myPrograms;
+        int acceptedMains, emailActions;
+        int notificationCloses;
+        int tourAcknowledgements, selectorCloses;
         boolean summary;
         boolean emptyContinueEnabled;
         boolean mainPicker;
@@ -126,6 +336,18 @@ public class IOSProgramSelectionFlowUnitTests {
         String savedWith;
         String informationAction;
         boolean informationActionVisible = true;
+
+        @Override public Object executeScript(String script, Object... args) {
+            Assert.assertTrue("Only the observed My Programs sheet may be dismissed", myPrograms);
+            Assert.assertEquals("mobile: tap", script);
+            Map<?, ?> point = (Map<?, ?>) args[0];
+            Assert.assertEquals(205, point.get("x"));
+            Assert.assertEquals(206, point.get("y"));
+            selectorCloses++;
+            myPrograms = false;
+            email = true;
+            return null;
+        }
 
         @Override public WebElement findElement(By by) {
             List<WebElement> found = findElements(by);
@@ -138,7 +360,42 @@ public class IOSProgramSelectionFlowUnitTests {
             String xpath = locator.startsWith("By.id: ") ? "//*[@name='" + locator.substring(7) + "']"
                     : locator.substring("By.xpath: ".length());
             StringBuilder xml = new StringBuilder("<App>");
-            if (mainPicker) {
+            if (welcome) {
+                xml.append(node("XCUIElementTypeButton", "START NOW", true));
+            } else if (intro) {
+                xml.append(node("XCUIElementTypeButton", "SHOW MY JOURNEY", true));
+            } else if (recommendation) {
+                xml.append("<XCUIElementTypeScrollView><XCUIElementTypeOther>")
+                        .append(recommendationBlock("Main"));
+                if (duplicateRecommendation) xml.append(recommendationBlock("Another Main"));
+                xml.append("</XCUIElementTypeOther></XCUIElementTypeScrollView>")
+                        .append(node("XCUIElementTypeButton", "SOUNDS GOOD", true))
+                        .append(node("XCUIElementTypeButton", "CHOOSE A DIFFERENT JOURNEY", true));
+            } else if (interstitial) {
+                xml.append(node("XCUIElementTypeStaticText", "Your main journey is set: Main", true))
+                        .append(node("XCUIElementTypeButton", "CHOOSE ADDITIONAL JOURNEYS", true));
+            } else if (notification) {
+                xml.append("<XCUIElementTypeOther>")
+                        .append(node("XCUIElementTypeButton", "", true))
+                        .append(node("XCUIElementTypeStaticText", "Allow notifications to stay on track", true))
+                        .append(node("XCUIElementTypeButton", "Allow", true))
+                        .append("</XCUIElementTypeOther>");
+            } else if (discoveryTour) {
+                xml.append(node("XCUIElementTypeStaticText", "Tap to explore more programs", true))
+                        .append(node("XCUIElementTypeButton", "OK", true));
+            } else if (myPrograms) {
+                xml.append(node("XCUIElementTypeButton", "Sheet Grabber", true))
+                        .append(node("XCUIElementTypeStaticText", "My programs", true));
+            } else if (email) {
+                xml.append(node("XCUIElementTypeStaticText", "Enter your email to sync your progress", true))
+                        .append(node("XCUIElementTypeTextField", "example@mail.com", true))
+                        .append(node("XCUIElementTypeButton", "CONTINUE", false));
+            } else if (legacyDaily) {
+                xml.append("<XCUIElementTypeOther name='DailyDaySwitcherView'>")
+                        .append(node("XCUIElementTypeStaticText", "Day 1 of 35", true))
+                        .append("</XCUIElementTypeOther>")
+                        .append(node("XCUIElementTypeButton", "Today", true));
+            } else if (mainPicker) {
                 xml.append(node("XCUIElementTypeStaticText", "Choose your main journey", true));
                 for (String title : Arrays.asList("Main", "Alternative")) {
                     xml.append("<XCUIElementTypeOther><XCUIElementTypeOther><XCUIElementTypeOther><XCUIElementTypeImage/>");
@@ -199,9 +456,36 @@ public class IOSProgramSelectionFlowUnitTests {
                         @Override public boolean isDisplayed() { return !"false".equals(node.getAttribute("visible")); }
                         @Override public boolean isEnabled() { return "true".equals(node.getAttribute("enabled")); }
                         @Override public String getAttribute(String key) { return node.getAttribute(key); }
+                        @Override public org.openqa.selenium.Rectangle getRect() {
+                            Assert.assertEquals("Sheet Grabber", node.getAttribute("name"));
+                            return new org.openqa.selenium.Rectangle(new org.openqa.selenium.Point(120, 210),
+                                    new org.openqa.selenium.Dimension(170, 5));
+                        }
                         @Override public void click() {
                             String name = node.getAttribute("name");
-                            if (mainPicker && (name.equals("Main") || name.equals("Alternative"))) {
+                            if (intro && name.equals("SHOW MY JOURNEY")) {
+                                intro = false; recommendation = true;
+                            } else if (recommendation && name.equals("SOUNDS GOOD")) {
+                                acceptedMains++; recommendation = false; interstitial = true;
+                            } else if (interstitial && name.equals("CHOOSE ADDITIONAL JOURNEYS")) {
+                                interstitial = false;
+                            } else if (summary && name.equals("GO TO MY DAILY PLAN")) {
+                                summary = false;
+                                notification = notificationAfterSummary;
+                                email = !notification;
+                            } else if (notification && name.isEmpty()) {
+                                notification = false;
+                                notificationCloses++;
+                                discoveryTour = tourAfterNotification;
+                                email = !discoveryTour;
+                            } else if (discoveryTour && name.equals("OK")) {
+                                discoveryTour = false;
+                                tourAcknowledgements++;
+                                myPrograms = true;
+                            } else if (email) {
+                                emailActions++;
+                                Assert.fail("New-user preparation must preserve the email request");
+                            } else if (mainPicker && (name.equals("Main") || name.equals("Alternative"))) {
                                 mainChoice = name;
                             } else if (name.startsWith("Program ")) {
                                 if (!selected.add(name)) selected.remove(name);
@@ -219,6 +503,12 @@ public class IOSProgramSelectionFlowUnitTests {
 
         private static String node(String type, String name, boolean enabled) {
             return "<" + type + " name='" + name + "' label='" + name + "' visible='true' enabled='" + enabled + "'/>";
+        }
+
+        private static String recommendationBlock(String title) {
+            return "<XCUIElementTypeOther>" + node("XCUIElementTypeStaticText", title, true)
+                    + node("XCUIElementTypeStaticText", "Tagline", true)
+                    + node("XCUIElementTypeStaticText", "Description", true) + "</XCUIElementTypeOther>";
         }
     }
 }

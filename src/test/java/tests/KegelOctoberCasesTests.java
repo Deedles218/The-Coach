@@ -152,6 +152,10 @@ public class KegelOctoberCasesTests extends CoreTestCase {
                     manualLoginOrOtherDestination);
         }
         coach.openProfile();
+        if (Platform.getInstance().isIOS()) {
+            new lib.ui.ios.iOSTestAccountPageObject(driver).assertMarketingProfileEmail(email);
+            return;
+        }
         // Search rendered profile text without including the expected email in a locator/error.
         String textNodes = Platform.getInstance().isIOS()
                 ? "//XCUIElementTypeStaticText" : "//android.widget.TextView";

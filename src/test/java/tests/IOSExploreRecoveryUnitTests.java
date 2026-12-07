@@ -30,6 +30,7 @@ public class IOSExploreRecoveryUnitTests {
         TimeoutException closeFailure;
 
         Destination() { super(new RemoteWebDriver() { }); }
+        String programDetailClose() { return PROGRAM_DETAIL_CLOSE_BUTTON; }
 
         @Override public boolean isElementVisible(String locator) {
             if ("id:TopBrowserBar".equals(locator)) return browser;
@@ -106,6 +107,16 @@ public class IOSExploreRecoveryUnitTests {
         page.closeTransientDetailIfPresent();
         Assert.assertEquals(Arrays.asList("id:CloseRoundBlack"), page.actions);
         Assert.assertEquals(Arrays.asList("selected-tab", "heading"), page.verified);
+    }
+
+    @Test public void currentProgramDetailBackRestoresTheSelectedCatalog() {
+        Destination page = new Destination();
+        page.heading = false;
+        page.close = page.programDetailClose();
+        page.closeTransientDetailIfPresent();
+        Assert.assertEquals(Arrays.asList(page.programDetailClose()), page.actions);
+        Assert.assertEquals(Arrays.asList("selected-tab", "heading"), page.verified);
+        Assert.assertTrue(page.catalog);
     }
 
     @Test public void articleExitConfirmsTheObservedMixedCaseQuit() {

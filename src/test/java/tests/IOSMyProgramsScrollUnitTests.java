@@ -25,6 +25,61 @@ import java.util.Map;
 /** Replays the observed sheet/list structure without a device or account. */
 public class IOSMyProgramsScrollUnitTests {
     @Test
+    public void onboardingTodayClosesTheObservedMyProgramsWithoutChangingThePlan() {
+        ScrollDriver driver = new ScrollDriver();
+        lib.ui.ios.iOSDailyPlanPageObject daily = new lib.ui.ios.iOSDailyPlanPageObject(driver);
+        String program = daily.getActiveProgramName();
+        String day = daily.getCurrentDayLabel();
+        onboarding(driver).waitForToday();
+        Assert.assertFalse(driver.selectorOpen);
+        Assert.assertEquals(1, driver.nativeTaps);
+        Assert.assertEquals(program, daily.getActiveProgramName());
+        Assert.assertEquals(day, daily.getCurrentDayLabel());
+    }
+
+    @Test
+    public void onboardingTodayRetainsTheLegacySelectorDismissal() {
+        ScrollDriver driver = new ScrollDriver();
+        driver.legacySelector = true;
+        onboarding(driver).waitForToday();
+        Assert.assertFalse(driver.selectorOpen);
+        Assert.assertEquals(1, driver.nativeTaps);
+    }
+
+    @Test
+    public void onboardingTodayDoesNotTapAnAlreadyVisibleToday() {
+        ScrollDriver driver = new ScrollDriver();
+        driver.selectorOpen = false;
+        onboarding(driver).waitForToday();
+        Assert.assertEquals(0, driver.nativeTaps);
+    }
+
+    @Test
+    public void onboardingTodayDoesNotDismissAnUnrelatedCatalog() {
+        ScrollDriver driver = new ScrollDriver();
+        driver.selectorOpen = false;
+        driver.catalogOpen = true;
+        try {
+            onboarding(driver).waitForToday();
+            Assert.fail("A catalog cannot stand in for Today");
+        } catch (TimeoutException expected) {
+            Assert.assertTrue(driver.catalogOpen);
+            Assert.assertEquals(0, driver.nativeTaps);
+        }
+    }
+
+    private lib.ui.ios.iOSOnboardingPageObject onboarding(ScrollDriver driver) {
+        return new lib.ui.ios.iOSOnboardingPageObject(driver) {
+            @Override public org.openqa.selenium.support.ui.WebDriverWait createWait(long seconds) {
+                org.openqa.selenium.support.ui.WebDriverWait wait = new org.openqa.selenium.support.ui.WebDriverWait(
+                        driver, java.time.Duration.ofMillis(100));
+                wait.pollingEvery(java.time.Duration.ofMillis(1));
+                return wait;
+            }
+        };
+    }
+
+    @Test
     public void returnsToTheOriginalRowsAfterScrollingInBothDirections() {
         ScrollDriver driver = new ScrollDriver();
         new IOSMyProgramsPageObject(driver).scrollListDownAndBack("Sex Is a Skill");
@@ -115,6 +170,92 @@ public class IOSMyProgramsScrollUnitTests {
         Assert.assertTrue(driver.selectorOpen);
     }
 
+    @Test
+    public void dailyPlanAdapterOpensAndClosesTheCurrentMyProgramsSheet() {
+        ScrollDriver driver = new ScrollDriver();
+        driver.nativeHeader = true;
+        driver.selectorOpen = false;
+        lib.ui.ios.iOSDailyPlanPageObject today = new lib.ui.ios.iOSDailyPlanPageObject(driver);
+        today.openProgramSelector();
+        Assert.assertTrue(driver.selectorOpen);
+        today.closeProgramSelector();
+        Assert.assertFalse(driver.selectorOpen);
+        Assert.assertEquals(2, driver.nativeTaps);
+    }
+
+    @Test
+    public void fixtureNavigationUsesTheTitleWhenTheDecorativeChevronDoesNotRespond() {
+        ScrollDriver driver = new ScrollDriver();
+        driver.nativeHeader = true;
+        driver.selectorOpen = false;
+        driver.unresponsiveChevron = true;
+        new lib.ui.ios.iOSDailyPlanPageObject(driver).openProgramSelector();
+        Assert.assertTrue(driver.selectorOpen);
+        Assert.assertEquals(1, driver.nativeTaps);
+        Assert.assertTrue(((Number) driver.lastTap.get("x")).intValue() < 152);
+    }
+
+    @Test
+    public void legacySelectorCleanupRecognizesTheCurrentSheet() {
+        ScrollDriver driver = new ScrollDriver();
+        new lib.ui.ios.iOSProgramSelectorPageObject(driver).dismissSelectorIfOpen();
+        Assert.assertFalse(driver.selectorOpen);
+        Assert.assertEquals(1, driver.nativeTaps);
+    }
+
+    @Test
+    public void selectorCleanupDoesNotTapAnOrdinaryTodayScreen() {
+        ScrollDriver driver = new ScrollDriver();
+        driver.selectorOpen = false;
+        new lib.ui.ios.iOSProgramSelectorPageObject(driver).dismissSelectorIfOpen();
+        Assert.assertEquals(0, driver.nativeTaps);
+    }
+
+    @Test
+    public void dailyPlanAdapterRetainsTheLegacySelectorContract() {
+        ScrollDriver driver = new ScrollDriver();
+        driver.legacySelector = true;
+        driver.selectorOpen = false;
+        lib.ui.ios.iOSDailyPlanPageObject today = new lib.ui.ios.iOSDailyPlanPageObject(driver);
+        today.openProgramSelector();
+        Assert.assertTrue(driver.selectorOpen);
+        today.closeProgramSelector();
+        Assert.assertFalse(driver.selectorOpen);
+        Assert.assertEquals(2, driver.nativeTaps);
+    }
+
+    @Test
+    public void fixtureNavigationRevealsTheVirtualizedDayBeforeOpeningTheSelector() {
+        ScrollDriver driver = new ScrollDriver();
+        driver.nativeHeader = true;
+        driver.selectorOpen = false;
+        driver.dailyCounterOffscreen = true;
+        lib.ui.ios.iOSDailyPlanPageObject today = new lib.ui.ios.iOSDailyPlanPageObject(driver);
+        today.openProgramSelector();
+        Assert.assertEquals(1, driver.todayTaps);
+        Assert.assertEquals(1, driver.dailySwipes);
+        Assert.assertTrue(driver.selectorOpen);
+        today.closeProgramSelector();
+        Assert.assertEquals("Sex Is a Skill", today.getActiveProgramName());
+        Assert.assertEquals("Stage 1 of 8", today.getCurrentDayLabel());
+    }
+
+    @Test
+    public void aMissingDayInTheCatalogDoesNotTriggerTodayRecovery() {
+        ScrollDriver driver = new ScrollDriver();
+        driver.selectorOpen = false;
+        driver.catalogOpen = true;
+        driver.dailyCounterOffscreen = true;
+        try {
+            new IOSMyProgramsPageObject(driver).openProgramSelector();
+            Assert.fail("The catalog must not stand in for a scrolled Today");
+        } catch (TimeoutException expected) {
+            Assert.assertEquals(0, driver.todayTaps);
+            Assert.assertEquals(0, driver.dailySwipes);
+            Assert.assertEquals(0, driver.nativeTaps);
+        }
+    }
+
     private static final class ScrollDriver extends RemoteWebDriver {
         int gestures;
         int reverseGestures;
@@ -125,11 +266,27 @@ public class IOSMyProgramsScrollUnitTests {
         boolean moveSheet;
         boolean moveOutsideOnly;
         boolean selectorOpen = true;
+        boolean legacySelector;
         boolean catalogOpen;
         boolean otherApplication;
         int nativeTaps;
         boolean nativeHeader;
+        boolean unresponsiveChevron;
+        boolean dailyCounterOffscreen;
+        int todayTaps;
+        int dailySwipes;
         Map<?, ?> lastTap;
+
+        @Override
+        protected org.openqa.selenium.remote.Response execute(String command, Map<String, ?> parameters) {
+            Assert.assertEquals("Unexpected remote command in the unit fixture", "getCurrentWindowSize", command);
+            org.openqa.selenium.remote.Response response = new org.openqa.selenium.remote.Response();
+            Map<String, Integer> size = new java.util.HashMap<>();
+            size.put("width", 414);
+            size.put("height", 896);
+            response.setValue(size);
+            return response;
+        }
 
         @Override
         public Object executeScript(String script, Object... arguments) {
@@ -137,9 +294,18 @@ public class IOSMyProgramsScrollUnitTests {
                 return java.util.Collections.singletonMap("bundleId", otherApplication
                         ? "com.apple.mobilecal" : lib.Platform.getInstance().getIOSBundleId());
             }
+            if ("mobile: swipe".equals(script)) {
+                Assert.assertEquals("Only the existing Today header recovery may swipe", "down",
+                        ((Map<?, ?>) arguments[0]).get("direction"));
+                Assert.assertFalse(selectorOpen || catalogOpen || otherApplication);
+                dailySwipes++;
+                dailyCounterOffscreen = false;
+                return null;
+            }
             if ("mobile: tap".equals(script)) {
                 nativeTaps++;
                 lastTap = (Map<?, ?>) arguments[0];
+                if (unresponsiveChevron && ((Number) lastTap.get("x")).intValue() >= 152) return null;
                 selectorOpen = !selectorOpen;
                 if (selectorOpen) contentOffset = 0;
                 return null;
@@ -176,13 +342,16 @@ public class IOSMyProgramsScrollUnitTests {
                 xpath = locator.substring("By.xpath: ".length());
             } else throw new AssertionError("Unexpected locator: " + locator);
             String xml = "<App>"
+                    + "<XCUIElementTypeButton name='Today' visible='" + (!selectorOpen && !catalogOpen)
+                    + "' value='" + (!selectorOpen && !catalogOpen ? "1" : "0")
+                    + "' enabled='true' x='20' y='814' width='60' height='40'/>"
                     + (catalogOpen ? node("XCUIElementTypeStaticText", "All Programs", 260, 22) : "")
                     + node("XCUIElementTypeStaticText", "Unrelated Today title", 650 + outsideOffset, 24)
                     + "<XCUIElementTypeStaticText name='active_program_name' label='Sex Is a Skill'"
-                    + " visible='true' x='16' y='60' width='200' height='20'/>"
-                    + "<XCUIElementTypeOther name='DailyDaySwitcherView'>"
+                    + " visible='true' enabled='true' hittable='true' x='16' y='60' width='200' height='20'/>"
+                    + (dailyCounterOffscreen ? "" : "<XCUIElementTypeOther name='DailyDaySwitcherView'>"
                     + node("XCUIElementTypeStaticText", "Stage 1 of 8", 120, 20)
-                    + "</XCUIElementTypeOther>"
+                    + "</XCUIElementTypeOther>")
                     + (nativeHeader ? "<XCUIElementTypeOther><XCUIElementTypeOther><XCUIElementTypeOther>"
                     + "<XCUIElementTypeStaticText name='Sex Is a Skill' visible='true' x='16' y='56' width='129' height='24'/>"
                     + "<XCUIElementTypeImage visible='true' x='152' y='56' width='25' height='24'/>"
@@ -190,7 +359,8 @@ public class IOSMyProgramsScrollUnitTests {
                     + "<XCUIElementTypeButton name='Calendar' visible='true' x='270' y='64' width='32' height='33'/>"
                     + "<XCUIElementTypeButton name='nav bar bookmarks' visible='true' x='318' y='64' width='32' height='33'/>"
                     + "</XCUIElementTypeOther>" : node("XCUIElementTypeButton", "daily_plan_program_selector", 100, 20))
-                    + (selectorOpen ? node("XCUIElementTypeButton", "Sheet Grabber", 230 + sheetOffset, 26)
+                    + (selectorOpen && legacySelector ? node("XCUIElementTypeOther", "ProgramSelectionCardView", 300, 100) : "")
+                    + (selectorOpen && !legacySelector ? node("XCUIElementTypeButton", "Sheet Grabber", 230 + sheetOffset, 26)
                     + node("XCUIElementTypeStaticText", "My programs", 260 + sheetOffset, 22)
                     + "<XCUIElementTypeScrollView visible='true' x='16' y='" + (300 + sheetOffset)
                     + "' width='382' height='500'>"
@@ -227,11 +397,15 @@ public class IOSMyProgramsScrollUnitTests {
 
         XmlElement(Element node, ScrollDriver driver) { this.node = node; this.driver = driver; }
         @Override public void click() {
+            if ("Today".equals(node.getAttribute("name"))) {
+                driver.todayTaps++;
+                return;
+            }
             Assert.assertEquals("Unexpected control click", "Add a program", node.getAttribute("name"));
             driver.catalogOpen = true;
             driver.selectorOpen = false;
         }
-        @Override public boolean isDisplayed() { return true; }
+        @Override public boolean isDisplayed() { return !"false".equals(node.getAttribute("visible")); }
         @Override public boolean isEnabled() { return true; }
         @Override public String getAttribute(String name) { return node.getAttribute(name); }
         @Override public Rectangle getRect() {

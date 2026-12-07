@@ -116,6 +116,8 @@ public class LocalizationPageObject extends MainPageObject {
     }
 
     public void assertWelcome() {
+        // A locale restart can expose the native notification prompt after bootstrap.
+        if (android) OnboardingPageObjectFactory.get(driver).assertFreshStartIsDisplayed();
         assertText("welcome.start", locator("welcome.start", "btnSignInAnonymous", "XCUIElementTypeButton"));
         assertText("welcome.login", locator("welcome.login", "btnLogin", "XCUIElementTypeButton"));
     }

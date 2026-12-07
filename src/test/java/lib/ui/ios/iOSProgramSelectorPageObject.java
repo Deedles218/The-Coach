@@ -24,7 +24,7 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
     }
 
     public void dismissSelectorIfOpen() {
-        if (isElementVisible(CARDS)) closeProgramSelector();
+        if (isElementVisible(CARDS) || isElementVisible(IOSMyProgramsPageObject.SELECTOR_TITLE)) closeProgramSelector();
     }
 
     /** Scroll only inside the observed selector collection to a fixture title. */
@@ -42,6 +42,10 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
     }
 
     public void selectExactProgram(String title) {
+        if (isElementVisible(IOSMyProgramsPageObject.SELECTOR_TITLE)) {
+            new IOSMyProgramsPageObject(driver).selectSavedProgram(title);
+            return;
+        }
         String target = "xpath://XCUIElementTypeOther[@name='ProgramSelectionCardView']"
                 + "//XCUIElementTypeStaticText[@name='TitleBlock.Title' and @label="
                 + org.openqa.selenium.support.ui.Quotes.escape(title) + "]";
@@ -172,6 +176,11 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
     }
 
     public void swipeSelectorDown() {
+        if (isElementVisible(IOSMyProgramsPageObject.SELECTOR_TITLE)) {
+            new IOSMyProgramsPageObject(driver).swipeSelectorDown();
+            assertDailyPlanDaySwitcherIsDisplayed();
+            return;
+        }
         Rectangle collection = waitForElementVisible(COLLECTION, "Selector collection is missing", 10).getRect();
         Rectangle sheet = waitForElementVisible(COLLECTION + "/..", "Selector sheet is missing", 10).getRect();
         // A partially clipped card can lie above the collection after scrolling.

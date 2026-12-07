@@ -15,9 +15,20 @@ public final class iOSPartnerRecipientOnboardingPageObject extends iOSOnboarding
 
     public iOSPartnerRecipientOnboardingPageObject(RemoteWebDriver driver) { super(driver); }
 
+    @Override protected String preferredWebRatingAnswer() { return "3"; }
+    @Override protected String preferredWebBinaryAnswer() { return "Yes"; }
+    @Override protected String preferredWebMultiChoiceAnswer() {
+        if (visibleText("Would you like to explore any of these?")) return "Experimenting with my A & G Zones";
+        if (visibleText("Anything else spark your interest?")) return "New Positions";
+        if (visibleText("Are you also interested in the following topics?")
+                || visibleText("Are you also interested in following topics?")) return "Unlocking Your Magnetism";
+        return null;
+    }
+
     @Override
     protected boolean completeVariantQuestionnaireScreen() {
         if (driver.findElements(By.xpath(WEB)).isEmpty()) return false;
+        if (selectKnownWebQuestionnaireAnswerIfPresent()) return true;
         String before = safePageSource();
         if (visibleText("How close do you currently feel to your partner?")) {
             // This build exposes none of the seven image choices to accessibility.
@@ -29,16 +40,6 @@ public final class iOSPartnerRecipientOnboardingPageObject extends iOSOnboarding
             tap.put("x", view.x + view.width / 2);
             tap.put("y", view.y + (int) (view.height * .61));
             driver.executeScript("mobile: tap", tap);
-        } else if (visibleText("Rate from 1 to 5:")) {
-            tapText("3");
-        } else if (visibleText("Do you relate to the following statement?")) {
-            tapText("Yes");
-        } else if (visibleText("Would you like to explore any of these?")) {
-            selectAndContinue("Experimenting with my A & G Zones");
-        } else if (visibleText("Anything else spark your interest?")) {
-            selectAndContinue("New Positions");
-        } else if (visibleText("Are you also interested in the following topics?")) {
-            selectAndContinue("Unlocking Your Magnetism");
         } else {
             // Existing semantic Continue handles informational slides.
             if (isElementVisible("xpath:" + WEB + "//XCUIElementTypeButton[@name='CONTINUE' and @visible='true']")) {
@@ -65,16 +66,4 @@ public final class iOSPartnerRecipientOnboardingPageObject extends iOSOnboarding
                 + Quotes.escape(value) + "]");
     }
 
-    private void tapText(String value) {
-        WebElement answer = waitForElementVisible("xpath:" + WEB
-                        + "//XCUIElementTypeStaticText[@visible='true' and @name=" + Quotes.escape(value) + "]",
-                "Observed recipient questionnaire answer is absent", 10);
-        tapElementCenterAndWaitForStateChange(answer, 8);
-    }
-
-    private void selectAndContinue(String value) {
-        tapText(value);
-        waitForElementAndClick("xpath:" + WEB + "//XCUIElementTypeButton[@name='CONTINUE' and @visible='true']",
-                "Recipient multi-choice Continue is absent", 10);
-    }
 }
