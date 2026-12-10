@@ -659,6 +659,11 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
         }
     }
 
+    /** Explicit account setup may dismiss this identified carousel while preserving other GOT IT controls. */
+    public void dismissAccountWalkthroughIfPresent() {
+        closeLoginWalkthroughIfPresent();
+    }
+
     private void closeLoginWalkthroughIfPresent() {
         if (isElementVisible(LOGIN_PROGRAM_INTRO)) {
             waitForElementAndClick(LOGIN_PROGRAM_INTRO_CONFIRM,

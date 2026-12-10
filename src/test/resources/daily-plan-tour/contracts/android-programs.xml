@@ -1,0 +1,11 @@
+<App>
+  <node resource-id="com.vamapps.thecoach:id/tvTitle" text="Your programs live here" bounds="[181,1002][899,1056]" />
+  <node resource-id="com.vamapps.thecoach:id/tvMainTitle" text="MAIN JOURNEY" bounds="[42,1594][1038,1633]" />
+  <node resource-id="com.vamapps.thecoach:id/progressRing" text="0.0" bounds="[74,1686][200,1812]" />
+  <node resource-id="com.vamapps.thecoach:id/tvTitle" text="Last Longer" bounds="[232,1696][932,1758]" />
+  <node resource-id="com.vamapps.thecoach:id/tvSubtitle" text="DAY 1 OF 7" bounds="[232,1763][932,1802]" />
+  <node resource-id="com.vamapps.thecoach:id/tvSecondaryTitle" text="ADDITION" bounds="[42,1897][1038,1936]" />
+  <node resource-id="com.vamapps.thecoach:id/progressRing" text="0.0" bounds="[74,1989][200,2115]" />
+  <node resource-id="com.vamapps.thecoach:id/tvTitle" text="Sex Is a Skill" bounds="[232,1999][1006,2061]" />
+  <node resource-id="com.vamapps.thecoach:id/tvSubtitle" text="DAY 1 OF 8" bounds="[232,2066][1006,2105]" />
+</App>
