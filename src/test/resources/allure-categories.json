@@ -5,19 +5,29 @@
     "messageRegex": "(?s).*BLOCKED:.*"
   },
   {
-    "name": "Test data and fixture state",
-    "matchedStatuses": ["broken", "failed"],
-    "messageRegex": "(?s).*(Required test data|Dedicated account|dedicated account|Daily Plan day does not match the deterministic fixture|Current existing-progress Daily Plan state).*"
+    "name": "Not applicable on this platform",
+    "matchedStatuses": ["skipped"],
+    "messageRegex": "(?s).*(iOS-only|Android has no|not applicable|Only relevant for).*"
   },
   {
-    "name": "Launch configuration and missing fixtures",
+    "name": "Environment & device prerequisites",
     "matchedStatuses": ["broken", "failed"],
-    "messageRegex": "(?s).*(localization.fixture|onboarding.slides.fixture|coach.kegelUi.fixture|Push permission suite requires|P0 clean-install smoke requires|Update smoke requires|StoreKit suite requires|TestFlight|Configure -D|Supply -D).*"
+    "messageRegex": "(?s).*An explicit test emulator is required.*"
   },
   {
     "name": "Appium session and device environment",
     "matchedStatuses": ["broken", "failed"],
     "traceRegex": "(?s).*(SessionNotCreatedException|NoSuchSessionException|SessionStateRecoveryException).*"
+  },
+  {
+    "name": "Test data and fixture state",
+    "matchedStatuses": ["broken", "failed"],
+    "messageRegex": "(?s).*(Required test data|Dedicated account|dedicated account|Daily Plan day does not match the deterministic fixture|Current existing-progress Daily Plan state|Anonymous fixture reached mandatory email|prepare an eligible anonymous cohort).*"
+  },
+  {
+    "name": "Launch configuration and missing fixtures",
+    "matchedStatuses": ["broken", "failed"],
+    "messageRegex": "(?s).*(localization\\.fixture|onboarding\\.slides\\.fixture|coach\\.kegelUi\\.fixture|Push permission suite requires|P0 clean-install smoke requires|Update smoke requires|StoreKit suite requires|TestFlight|Configure -D|Supply -D).*"
   },
   {
     "name": "External web service — observed HTTP 502",

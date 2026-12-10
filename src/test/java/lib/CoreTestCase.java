@@ -42,6 +42,7 @@ public class CoreTestCase {
     protected RemoteWebDriver driver;
     private Description activeDescription;
     private boolean appReinstalledDuringCleanup;
+    private Throwable lastCapturedFailure;
     private final Map<String, Integer> artifactCaptures = new HashMap<>();
 
     @Rule
@@ -52,11 +53,14 @@ public class CoreTestCase {
                 @Override
                 public void evaluate() throws Throwable {
                     activeDescription = description;
+                    lastCapturedFailure = null;
                     String blockedReason = BLOCKED_TEST_CLASSES.get(description.getClassName());
                     Throwable primaryFailure = null;
                     boolean reportingEnabled = isAllureReportingEnabled();
+                    String containerUuid = null;
                     if (reportingEnabled) {
                         AllureReportSupport.prepareTestCase(description);
+                        containerUuid = AllureReportSupport.startTestContainerForCurrentTest();
                     }
                     String scenarioStep = reportingEnabled
                             ? AllureReportSupport.startScenario(description)
@@ -71,7 +75,9 @@ public class CoreTestCase {
                         primaryFailure = failure;
                         // Capture before teardown closes the Appium session. The
                         // previous TestWatcher ran after @After and saw driver=null.
-                        if (reportingEnabled && !(failure instanceof AssumptionViolatedException)) {
+                        if (reportingEnabled
+                                && !(failure instanceof AssumptionViolatedException)
+                                && lastCapturedFailure != failure) {
                             captureFailureArtifacts(failure, description);
                         }
                         addFailureTypeLabel(failure);
@@ -80,9 +86,14 @@ public class CoreTestCase {
                         if (reportingEnabled) {
                             AllureReportSupport.finishScenario(scenarioStep, primaryFailure);
                         }
+                        String tearDownFixture = reportingEnabled
+                                ? AllureReportSupport.startTearDown(containerUuid, "Remove driver and session")
+                                : null;
+                        Throwable recordedTeardownFailure = null;
                         try {
                             tearDown();
                         } catch (Throwable teardownFailure) {
+                            recordedTeardownFailure = teardownFailure;
                             if (containsSessionRecoveryFailure(teardownFailure)) {
                                 BLOCKED_TEST_CLASSES.put(
                                         description.getClassName(),
@@ -90,7 +101,7 @@ public class CoreTestCase {
                                 );
                             }
                             if (primaryFailure == null) {
-                                if (reportingEnabled) {
+                                if (reportingEnabled && lastCapturedFailure != teardownFailure) {
                                     AllureReportSupport.attachFailureContext(teardownFailure, description);
                                 }
                                 throw teardownFailure;
@@ -100,6 +111,9 @@ public class CoreTestCase {
                             // failure's diagnostic category.
                             addFailureTypeLabel(primaryFailure);
                         } finally {
+                            if (reportingEnabled) {
+                                AllureReportSupport.finishTearDown(containerUuid, tearDownFixture, recordedTeardownFailure);
+                            }
                             activeDescription = null;
                         }
                     }
@@ -131,7 +145,6 @@ public class CoreTestCase {
         rotateScreenPortrait();
     }
 
-    @Step("Remove driver and session")
     public void tearDown() {
         if (driver != null) {
             appReinstalledDuringCleanup = false;
@@ -342,17 +355,21 @@ public class CoreTestCase {
     }
 
     protected final void captureFailureArtifacts(Throwable throwable, Description description) {
-        String baseName = safeArtifactName(description == null ? "unknown-test" : description.getMethodName());
+        lastCapturedFailure = throwable;
+        String rawMethodName = description == null ? "unknown-test" : description.getMethodName();
+        String baseName = safeArtifactName(rawMethodName);
         int capture = artifactCaptures.getOrDefault(baseName, 0) + 1;
         artifactCaptures.put(baseName, capture);
         String testName = capture == 1 ? baseName : baseName + "-capture-" + capture;
+        String attachmentPrefix = isPreRestoreDescription(rawMethodName) ? "Pre-restore " : "";
+        String attachmentSuffix = capture > 1 ? " (capture " + capture + ")" : "";
         Path screenshotsDirectory = Paths.get("target", "screenshots");
         Path pageSourceDirectory = Paths.get("target", "page-source");
         Path logsDirectory = Paths.get("target", "appium-logs");
         if (driver == null) {
             AllureReportSupport.attachFailureContext(throwable, description);
             addAllureAttachment(
-                    "Failure artifact capture note",
+                    attachmentPrefix + "Failure artifact capture note" + attachmentSuffix,
                     "text/plain",
                     "Appium session was not available; screenshot, page source and driver logs could not be captured."
                             .getBytes(StandardCharsets.UTF_8),
@@ -377,7 +394,12 @@ public class CoreTestCase {
             Path logPath = logsDirectory.resolve(testName + ".log");
             byte[] logBytes = (failure + "\n" + logs).getBytes(StandardCharsets.UTF_8);
             Files.write(logPath, logBytes);
-            addAllureAttachment("Failure Appium/driver log", "text/plain", logBytes, "log");
+            addAllureAttachment(
+                    attachmentPrefix + "Failure Appium/driver log" + attachmentSuffix,
+                    "text/plain",
+                    logBytes,
+                    "log"
+            );
         } catch (Exception logFailure) {
             attachArtifactCaptureError("Appium/driver logs", logFailure);
         }
@@ -415,7 +437,7 @@ public class CoreTestCase {
             Path pageSourcePath = pageSourceDirectory.resolve(testName + ".xml");
             Files.write(pageSourcePath, pageSource.getBytes(StandardCharsets.UTF_8));
             addAllureAttachment(
-                    "Failure page source",
+                    attachmentPrefix + "Failure page source" + attachmentSuffix,
                     "text/xml",
                     pageSource.getBytes(StandardCharsets.UTF_8),
                     "xml"
@@ -423,7 +445,6 @@ public class CoreTestCase {
         } catch (Exception sourceFailure) {
             attachArtifactCaptureError("page source", sourceFailure);
         }
-        AllureReportSupport.attachFailureContext(throwable, description);
 
         if (rawScreenshot != null) {
             try {
@@ -432,7 +453,9 @@ public class CoreTestCase {
                         rawPageSource,
                         credentialPageSource,
                         screenshotsDirectory,
-                        testName
+                        testName,
+                        attachmentPrefix,
+                        attachmentSuffix
                 );
             } catch (Exception screenshotFailure) {
                 attachArtifactCaptureError("failure screenshot", screenshotFailure);
@@ -446,12 +469,19 @@ public class CoreTestCase {
             String rawPageSource,
             String sanitizedPageSource,
             Path screenshotsDirectory,
-            String testName
+            String testName,
+            String attachmentPrefix,
+            String attachmentSuffix
     ) throws Exception {
         if (rawPageSource == null || sanitizedPageSource == null) {
             if (isFailureScreenshotSafeWithoutPageSource()) {
                 Files.write(screenshotsDirectory.resolve(testName + ".png"), rawScreenshot);
-                addAllureAttachment("Failure screenshot (page source unavailable)", "image/png", rawScreenshot, "png");
+                addAllureAttachment(
+                        attachmentPrefix + "Failure screenshot (page source unavailable)" + attachmentSuffix,
+                        "image/png",
+                        rawScreenshot,
+                        "png"
+                );
                 return;
             }
             throw new IllegalStateException("Page source is unavailable for the credential safety check");
@@ -464,7 +494,7 @@ public class CoreTestCase {
         String fileName;
         if (!credentialScreen) {
             screenshotBytes = rawScreenshot;
-            attachmentName = "Failure screenshot";
+            attachmentName = attachmentPrefix + "Failure screenshot" + attachmentSuffix;
             fileName = testName + ".png";
         } else if ((rawPageSource.contains("ENTER THE MAIL THAT IS LINKED TO YOUR ACCOUNT")
                 || rawPageSource.contains("ENTER YOUR EMAIL TO SYNC YOUR PROGRESS AND SETTINGS"))
@@ -473,11 +503,11 @@ public class CoreTestCase {
                     rawScreenshot,
                     rawPageSource
             );
-            attachmentName = "Failure screenshot (email and keyboard masked)";
+            attachmentName = attachmentPrefix + "Failure screenshot (email and keyboard masked)" + attachmentSuffix;
             fileName = testName + "-redacted.png";
         } else {
             addAllureAttachment(
-                    "Failure screenshot security note",
+                    attachmentPrefix + "Failure screenshot security note" + attachmentSuffix,
                     "text/plain",
                     "Screenshot was intentionally omitted because the current screen contains credentials that cannot be safely masked."
                             .getBytes(StandardCharsets.UTF_8),
@@ -489,6 +519,16 @@ public class CoreTestCase {
         Path screenshotPath = screenshotsDirectory.resolve(fileName);
         Files.write(screenshotPath, screenshotBytes);
         addAllureAttachment(attachmentName, "image/png", screenshotBytes, "png");
+    }
+
+    private static boolean isPreRestoreDescription(String methodName) {
+        if (methodName == null) {
+            return false;
+        }
+        String lower = methodName.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("beforerestore")
+                || lower.contains("before-restore")
+                || lower.contains("beforerecovery");
     }
 
     private static boolean isOtpScreenSource(String source) {
