@@ -1,0 +1,11 @@
+<App>
+  <Header>
+    <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="Last Longer" name="Last Longer" label="Last Longer" enabled="true" visible="false" accessible="true" x="16" y="56" width="122" height="24" index="0" traits="StaticText" />
+    <XCUIElementTypeImage type="XCUIElementTypeImage" enabled="true" visible="false" accessible="false" x="145" y="56" width="25" height="24" index="1" traits="Image" />
+  </Header>
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="Your program is divided into modules" name="Your program is divided into modules" label="Your program is divided into modules" enabled="true" visible="true" accessible="true" x="154" y="196" width="228" height="39" index="0" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="Each module focuses on a key topic. Complete the current module to unlock the next one." name="Each module focuses on a key topic. Complete the current module to unlock the next one." label="Each module focuses on a key topic. Complete the current module to unlock the next one." enabled="true" visible="true" accessible="true" x="154" y="239" width="228" height="47" index="1" traits="StaticText" />
+  <XCUIElementTypeButton type="XCUIElementTypeButton" name="GOT IT" label="GOT IT" enabled="true" visible="true" accessible="true" x="309" y="288" width="73" height="37" index="1" traits="Button" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="GOT IT" name="GOT IT" label="GOT IT" enabled="true" visible="true" accessible="false" x="325" y="299" width="41" height="15" index="0" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="2 of 3" name="2 of 3" label="2 of 3" enabled="true" visible="true" accessible="true" x="154" y="298" width="39" height="17" index="2" traits="StaticText" />
+</App>

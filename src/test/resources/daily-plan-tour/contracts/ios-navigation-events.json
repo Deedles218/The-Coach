@@ -1,0 +1,136 @@
+{
+  "him": {
+    "source": "COA-9930-button-button-20261208T212112735282Z",
+    "events": [
+      {
+        "name": "NavigationTourProgramSelectorHighlightShown",
+        "timestamp": 12131
+      },
+      {
+        "name": "NavigationTourProgramSelectorHighlightTapped",
+        "timestamp": 22042
+      },
+      {
+        "name": "NavigationTourSheetCardShown",
+        "timestamp": 22628
+      },
+      {
+        "name": "NavigationTourSheetCardTapped",
+        "timestamp": 66655
+      },
+      {
+        "name": "NavigationTourClosedWithoutSwitch",
+        "timestamp": 67190
+      },
+      {
+        "name": "NavigationTourModuleNameHighlightShown",
+        "timestamp": 67198
+      },
+      {
+        "name": "NavigationTourModuleNameHighlightTapped",
+        "timestamp": 98137
+      },
+      {
+        "name": "NavigationTourDaysHighlightShown",
+        "timestamp": 98142
+      },
+      {
+        "name": "NavigationTourDaysHighlightTapped",
+        "timestamp": 131135
+      },
+      {
+        "name": "NavigationTourCompletionShown",
+        "timestamp": 131138
+      },
+      {
+        "name": "NavigationTourCompletionStartLessonClosed",
+        "timestamp": 139801
+      }
+    ],
+    "markers": [
+      {
+        "label": "programs-block-start",
+        "timestamp": 26017
+      },
+      {
+        "label": "programs-block-end",
+        "timestamp": 63393
+      },
+      {
+        "label": "module-block-start",
+        "timestamp": 69876
+      },
+      {
+        "label": "module-block-end",
+        "timestamp": 95254
+      },
+      {
+        "label": "days-block-start",
+        "timestamp": 101876
+      },
+      {
+        "label": "days-block-end",
+        "timestamp": 128110
+      }
+    ]
+  },
+  "her": {
+    "source": "COA-9930-button-button-20261208T232734007430Z",
+    "events": [
+      {
+        "name": "NavigationTourProgramSelectorHighlightShown",
+        "timestamp": 11331
+      },
+      {
+        "name": "NavigationTourProgramSelectorHighlightTapped",
+        "timestamp": 20900
+      },
+      {
+        "name": "NavigationTourSheetCardShown",
+        "timestamp": 21456
+      },
+      {
+        "name": "NavigationTourSheetCardTapped",
+        "timestamp": 64400
+      },
+      {
+        "name": "NavigationTourClosedWithoutSwitch",
+        "timestamp": 64937
+      },
+      {
+        "name": "NavigationTourDaysHighlightShown",
+        "timestamp": 64944
+      },
+      {
+        "name": "NavigationTourDaysHighlightTapped",
+        "timestamp": 95998
+      },
+      {
+        "name": "NavigationTourCompletionShown",
+        "timestamp": 96003
+      },
+      {
+        "name": "NavigationTourCompletionStartLessonClosed",
+        "timestamp": 104631
+      }
+    ],
+    "markers": [
+      {
+        "label": "programs-block-start",
+        "timestamp": 24306
+      },
+      {
+        "label": "programs-block-end",
+        "timestamp": 60913
+      },
+      {
+        "label": "days-block-start",
+        "timestamp": 67634
+      },
+      {
+        "label": "days-block-end",
+        "timestamp": 92745
+      }
+    ]
+  }
+}

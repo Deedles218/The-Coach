@@ -1,0 +1,11 @@
+<App>
+  <Header>
+    <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="Last Longer" name="Last Longer" label="Last Longer" enabled="true" visible="false" accessible="true" x="16" y="56" width="122" height="24" index="0" traits="StaticText" />
+    <XCUIElementTypeImage type="XCUIElementTypeImage" enabled="true" visible="false" accessible="false" x="145" y="56" width="25" height="24" index="1" traits="Image" />
+  </Header>
+  <XCUIElementTypeButton type="XCUIElementTypeButton" enabled="true" visible="true" accessible="true" x="342" y="247" width="32" height="33" index="1" traits="Button" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="You're all set" name="You're all set" label="You're all set" enabled="true" visible="true" accessible="true" x="32" y="508" width="350" height="36" index="0" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="Now that you know your way around, let's take the first step toward your goal." name="Now that you know your way around, let's take the first step toward your goal." label="Now that you know your way around, let's take the first step toward your goal." enabled="true" visible="true" accessible="true" x="32" y="551" width="350" height="39" index="1" traits="StaticText" />
+  <XCUIElementTypeButton type="XCUIElementTypeButton" name="START TODAY'S LESSON" label="START TODAY'S LESSON" enabled="true" visible="true" accessible="true" x="32" y="607" width="350" height="50" index="2" traits="Button" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="START TODAY'S LESSON" name="START TODAY'S LESSON" label="START TODAY'S LESSON" enabled="true" visible="true" accessible="false" x="114" y="623" width="186" height="18" index="0" traits="StaticText" />
+</App>

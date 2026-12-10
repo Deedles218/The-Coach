@@ -1,0 +1,11 @@
+<App>
+  <Header>
+    <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="Last Longer" name="Last Longer" label="Last Longer" enabled="true" visible="false" accessible="true" x="16" y="56" width="122" height="24" index="0" traits="StaticText" />
+    <XCUIElementTypeImage type="XCUIElementTypeImage" enabled="true" visible="false" accessible="false" x="145" y="56" width="25" height="24" index="1" traits="Image" />
+  </Header>
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="One day at a time" name="One day at a time" label="One day at a time" enabled="true" visible="true" accessible="true" x="93" y="233" width="228" height="20" index="0" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="If you miss a day, you can always pick up where you left off." name="If you miss a day, you can always pick up where you left off." label="If you miss a day, you can always pick up where you left off." enabled="true" visible="true" accessible="true" x="93" y="257" width="228" height="32" index="1" traits="StaticText" />
+  <XCUIElementTypeButton type="XCUIElementTypeButton" name="FINISH" label="FINISH" enabled="true" visible="true" accessible="true" x="248" y="291" width="73" height="36" index="1" traits="Button" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="FINISH" name="FINISH" label="FINISH" enabled="true" visible="true" accessible="false" x="264" y="301" width="41" height="16" index="0" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="3 of 3" name="3 of 3" label="3 of 3" enabled="true" visible="true" accessible="true" x="93" y="300" width="39" height="18" index="2" traits="StaticText" />
+</App>

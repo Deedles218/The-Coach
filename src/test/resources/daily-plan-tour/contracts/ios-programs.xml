@@ -1,0 +1,21 @@
+<App>
+  <Header>
+    <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="Last Longer" name="Last Longer" label="Last Longer" enabled="true" visible="false" accessible="true" x="16" y="56" width="122" height="24" index="0" traits="StaticText" />
+    <XCUIElementTypeImage type="XCUIElementTypeImage" enabled="true" visible="false" accessible="false" x="145" y="56" width="25" height="24" index="1" traits="Image" />
+  </Header>
+  <XCUIElementTypeButton type="XCUIElementTypeButton" name="Sheet Grabber" label="Sheet Grabber" enabled="true" visible="true" accessible="true" x="169" y="461" width="76" height="26" index="0" traits="Button" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="My programs" name="My programs" label="My programs" enabled="true" visible="true" accessible="true" x="16" y="490" width="123" height="22" index="0" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="ALL" name="ALL" label="ALL" enabled="true" visible="true" accessible="true" x="356" y="493" width="30" height="17" index="0" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="MAIN JOURNEY" name="MAIN JOURNEY" label="MAIN JOURNEY" enabled="true" visible="true" accessible="true" x="16" y="528" width="382" height="12" index="0" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="Last Longer" name="Last Longer" label="Last Longer" enabled="true" visible="true" accessible="true" x="84" y="564" width="87" height="19" index="0" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="DAY 1 OF 60" name="DAY 1 OF 60" label="DAY 1 OF 60" enabled="true" visible="true" accessible="true" x="84" y="584" width="87" height="12" index="1" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="✓" name="✓" label="✓" enabled="true" visible="true" accessible="true" x="367" y="570" width="15" height="20" index="2" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="ADDITIONAL" name="ADDITIONAL" label="ADDITIONAL" enabled="true" visible="true" accessible="true" x="16" y="636" width="382" height="12" index="0" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="Sex Is a Skill" name="Sex Is a Skill" label="Sex Is a Skill" enabled="true" visible="true" accessible="true" x="84" y="672" width="91" height="19" index="0" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="DAY 1 OF 30" name="DAY 1 OF 30" label="DAY 1 OF 30" enabled="true" visible="true" accessible="true" x="84" y="692" width="91" height="12" index="1" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="Add a program" name="Add a program" label="Add a program" enabled="true" visible="true" accessible="true" x="80" y="765" width="302" height="18" index="1" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="Your programs live here&#10;Your main journey comes first. Add or change programs anytime." name="Your programs live here&#10;Your main journey comes first. Add or change programs anytime." label="Your programs live here&#10;Your main journey comes first. Add or change programs anytime." enabled="true" visible="true" accessible="true" x="32" y="328" width="307" height="59" index="0" traits="StaticText" />
+  <XCUIElementTypeButton type="XCUIElementTypeButton" name="GOT IT" label="GOT IT" enabled="true" visible="true" accessible="true" x="236" y="398" width="99" height="45" index="1" traits="Button" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="GOT IT" name="GOT IT" label="GOT IT" enabled="true" visible="true" accessible="false" x="264" y="413" width="43" height="15" index="0" traits="StaticText" />
+  <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="1 of 3" name="1 of 3" label="1 of 3" enabled="true" visible="true" accessible="true" x="32" y="412" width="37" height="17" index="2" traits="StaticText" />
+</App>
