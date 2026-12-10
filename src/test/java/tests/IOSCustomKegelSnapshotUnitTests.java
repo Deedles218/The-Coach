@@ -3,6 +3,7 @@ package tests;
 import lib.ui.KegelCasePageObject;
 import lib.ui.ios.IOSCustomKegelListPageObject;
 import lib.ui.ios.IOSCustomKegelListPageObject.ExerciseRow;
+import lib.ui.ios.IOSCustomKegelWorkoutPageObject;
 import org.junit.Assert;
 import org.junit.Test;
 import org.openqa.selenium.By;
@@ -50,6 +51,10 @@ public class IOSCustomKegelSnapshotUnitTests {
         boolean closeScrollsWithContent;
         int statusBarHeight = 20;
         int sources;
+        boolean mutable, picker, wheel, wrongDeletion;
+        int selected = -1, removals, additions;
+        String intensity;
+        final List<ExerciseRow> catalog = new ArrayList<>();
         int screenWidth = 414, screenHeight = 896, closeY = 52;
 
         ListDriver(int count, boolean identical) {
@@ -102,6 +107,25 @@ public class IOSCustomKegelSnapshotUnitTests {
             Assert.assertTrue("Observed fixture uses explicit IDs", by.toString().startsWith("By.id: "));
             String key = by.toString().substring(7);
             if (!open) return Collections.emptyList();
+            if (mutable) {
+                if (key.startsWith("'") || key.startsWith("\"")) {
+                    String title = key.substring(1, key.length() - 1);
+                    for (int n = 0; n < catalog.size(); n++) if (catalog.get(n).title.equals(title))
+                        return picker ? Collections.singletonList(new Element("pick:" + n,
+                                new Rectangle(16, 200, 30, 200), title)) : Collections.emptyList();
+                }
+                if (("picker".equals(key) || "picked".equals(key) || "pickerSave".equals(key)) && picker
+                        || ("intensity".equals(key) || "save".equals(key)) && editor
+                        || ("wheel".equals(key) || "wheelSave".equals(key)) && wheel
+                        || "delete".equals(key) && confirmation) {
+                    return Collections.singletonList(new Element(key, new Rectangle(16, 200, 30, 200), key) {
+                        @Override public void sendKeys(CharSequence... values) { intensity = values[0].toString(); }
+                        @Override public String getAttribute(String name) {
+                            return "wheel".equals(key) && "value".equals(name) ? intensity : super.getAttribute(name);
+                        }
+                    });
+                }
+            }
             if ("rows".equals(key)) {
                 if (changeOnRowLookup && !renderingSource) {
                     data.set(0, new ExerciseRow("Changed after snapshot", "MAX 40 SEC"));
@@ -183,8 +207,31 @@ public class IOSCustomKegelSnapshotUnitTests {
             }
             @Override public void click() {
                 if ("remove".equals(key)) confirmation = true;
+                else if (mutable) {
+                    if ("add".equals(key)) { picker = true; selected = -1; }
+                    else if (key.startsWith("pick:")) selected = Integer.parseInt(key.substring(5));
+                    else if ("pickerSave".equals(key)) {
+                        Assert.assertTrue(selected >= 0);
+                        data.add(new ExerciseRow(catalog.get(selected).title, "BEGINNER 5 SEC"));
+                        additions++; picker = false; recalculate();
+                    } else if ("delete".equals(key)) {
+                        data.remove(wrongDeletion ? data.size() - 1 : clickedRow);
+                        removals++; confirmation = false; editor = false; recalculate();
+                    } else if ("intensity".equals(key)) wheel = true;
+                    else if ("wheelSave".equals(key)) wheel = false;
+                    else if ("save".equals(key)) {
+                        Assert.assertEquals("Advanced", intensity);
+                        ExerciseRow original = catalog.stream().filter(row -> row.title.equals(data.get(clickedRow).title)).findFirst().get();
+                        data.set(clickedRow, original); editor = false; recalculate();
+                    } else throw new AssertionError("Unexpected mutation: " + key);
+                }
                 else throw new AssertionError("Unexpected mutation: " + key);
             }
+        }
+
+        private void recalculate() {
+            total = data.stream().mapToInt(row -> Integer.parseInt(row.metadata.replaceAll(".* (\\d+) SEC", "$1"))).sum();
+            offset = Math.min(offset, maximumOffset());
         }
 
         private class RowElement extends Element {
@@ -644,6 +691,83 @@ public class IOSCustomKegelSnapshotUnitTests {
             try { new KegelCasePageObject(driver).snapshot(); Assert.fail("Scrollable Android list accepted"); }
             catch (AssertionError expected) { Assert.assertTrue(expected.getMessage().contains("non-scrollable")); }
             Assert.assertEquals(-1, driver.clickedRow);
+        }
+    }
+
+    @Test public void tenUniqueRowsUseFewerAtomicReadsWithoutLosingAnAnchor() throws Exception {
+        try (Fixture fixture = new Fixture(false)) {
+            ListDriver driver = tenExerciseDriver();
+            Assert.assertEquals(driver.data, fixture.list(driver).snapshot());
+            Assert.assertTrue("The old ten-row traversal needed 20 source reads", driver.sources < 20);
+            Assert.assertTrue("The old ten-row traversal needed nine downward drags", driver.drags < 9);
+        }
+    }
+
+    @Test public void tailProofAvoidsASecondTraversalButRejectsAChangedViewport() throws Exception {
+        try (Fixture fixture = new Fixture(false)) {
+            ListDriver driver = tenExerciseDriver();
+            IOSCustomKegelListPageObject list = fixture.list(driver);
+            IOSCustomKegelListPageObject.Snapshot proof = list.capture();
+            int drags = driver.drags;
+            list.openLastRow(proof);
+            Assert.assertEquals(9, driver.clickedRow);
+            Assert.assertEquals("Opening an unchanged validated tail must not scroll again", drags, driver.drags);
+            driver.clickedRow = -1; driver.data.set(9, new ExerciseRow("Changed", "ADVANCED 25 SEC"));
+            try { list.openLastRow(proof); Assert.fail("An old proof cannot authorize editing changed content"); }
+            catch (AssertionError expected) { Assert.assertTrue(expected.getMessage().contains("validated snapshot")); }
+            Assert.assertEquals(-1, driver.clickedRow);
+        }
+    }
+
+    private ListDriver tenExerciseDriver() {
+        ListDriver driver = new ListDriver(0, false);
+        int[] durations = {32, 39, 48, 32, 48, 40, 54, 49, 24, 25};
+        String[] titles = {"Stairway", "Slow Ladder", "Kick", "Ladder", "Slow Clasp", "Max Waves", "Clasp", "Inverted Clasp", "Flicker", "Squeeze"};
+        for (int n = 0; n < titles.length; n++) driver.data.add(new ExerciseRow(titles[n], "ADVANCED " + durations[n] + " SEC"));
+        driver.recalculate(); driver.catalog.addAll(driver.data);
+        return driver;
+    }
+
+    private IOSCustomKegelWorkoutPageObject workout(Fixture fixture, ListDriver driver) {
+        driver.mutable = true;
+        for (String key : Arrays.asList("delete", "picker", "picked", "wheel", "save"))
+            fixture.values.setProperty("custom." + key, "id:" + key);
+        fixture.values.setProperty("custom.pick", "id:{value}");
+        fixture.values.setProperty("custom.picker.save", "id:pickerSave");
+        fixture.values.setProperty("custom.edit.intensity", "id:intensity");
+        fixture.values.setProperty("custom.wheel.save", "id:wheelSave");
+        return new IOSCustomKegelWorkoutPageObject(driver, fixture::selector, ignored -> { });
+    }
+
+    @Test public void removalAndPrefixRestorationRetainAllTenExercisesAnd391Seconds() throws Exception {
+        try (Fixture fixture = new Fixture(false)) {
+            ListDriver driver = tenExerciseDriver(); List<ExerciseRow> baseline = new ArrayList<>(driver.data);
+            IOSCustomKegelWorkoutPageObject workout = workout(fixture, driver);
+            workout.removeAll(); Assert.assertTrue(driver.data.isEmpty()); Assert.assertEquals(0, driver.total);
+            workout.add(baseline.get(0)); Assert.assertEquals(baseline.subList(0, 1), driver.data);
+            workout.restore(baseline);
+            Assert.assertEquals(baseline, driver.data); Assert.assertEquals(391, driver.total);
+            Assert.assertEquals("The correctly restored first exercise must not be deleted again", 10, driver.removals);
+            Assert.assertEquals(10, driver.additions);
+        }
+    }
+
+    @Test public void aWrongDeletionFailsBeforeTheNextMutation() throws Exception {
+        try (Fixture fixture = new Fixture(false)) {
+            ListDriver driver = tenExerciseDriver(); driver.wrongDeletion = true;
+            try { workout(fixture, driver).removeAll(); Assert.fail("Deleting the wrong row must not pass on count alone"); }
+            catch (AssertionError expected) { Assert.assertTrue(expected.getMessage().contains("order or settings")); }
+            Assert.assertEquals(1, driver.removals); Assert.assertEquals(0, driver.additions);
+        }
+    }
+
+    @Test public void aNonPrefixRestorationStillRebuildsTheWholeOriginalWorkout() throws Exception {
+        try (Fixture fixture = new Fixture(false)) {
+            ListDriver driver = tenExerciseDriver(); List<ExerciseRow> baseline = new ArrayList<>(driver.data);
+            driver.data.remove(0); driver.recalculate();
+            workout(fixture, driver).restore(baseline);
+            Assert.assertEquals(baseline, driver.data); Assert.assertEquals(391, driver.total);
+            Assert.assertEquals(9, driver.removals); Assert.assertEquals(10, driver.additions);
         }
     }
 }

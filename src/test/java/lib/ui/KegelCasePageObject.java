@@ -440,6 +440,11 @@ public final class KegelCasePageObject extends MainPageObject {
     }
 
     public void requestFirstRemoval() {
+        if (iosCatalog()) {
+            lib.ui.ios.IOSCustomKegelWorkoutPageObject ios = iosCustomWorkout();
+            ios.requestFirstRemoval(ios.snapshot());
+            return;
+        }
         if (nativeCatalog()) {
             List<Exercise> before = snapshot();
             Assert.assertFalse("Custom Kegel fixture is empty", before.isEmpty());
@@ -475,12 +480,14 @@ public final class KegelCasePageObject extends MainPageObject {
     }
 
     public void removeAll() {
+        if (iosCatalog()) { iosCustomWorkout().removeAll(); return; }
         int total = snapshot().size();
         for (int i = 0; i < total; i++) removeFirst();
         Assert.assertTrue("Custom Kegel list did not become empty", snapshot().isEmpty());
     }
 
     public void add(Exercise exercise) {
+        if (iosCatalog()) { iosCustomWorkout().add(nativeRow(exercise)); return; }
         if (nativeCatalog()) {
             addFromNativeCatalog(exercise);
             return;
@@ -520,6 +527,13 @@ public final class KegelCasePageObject extends MainPageObject {
         closeIfVisible("custom.editor", "custom.editor.close");
         closeIfVisible("custom.picker", "custom.picker.close");
         visible("custom.screen");
+        if (iosCatalog()) {
+            List<lib.ui.ios.IOSCustomKegelListPageObject.ExerciseRow> expected = new ArrayList<>();
+            for (Exercise exercise : baseline) expected.add(nativeRow(exercise));
+            iosCustomWorkout().restore(expected);
+            assertStartEnabled(!baseline.isEmpty());
+            return;
+        }
         if (baseline.equals(snapshot())) return;
         removeAll();
         for (Exercise exercise : baseline) add(exercise);
@@ -551,6 +565,15 @@ public final class KegelCasePageObject extends MainPageObject {
 
     private boolean androidCatalog() {
         return "android-catalog".equals(selectors.getProperty("custom.flow"));
+    }
+
+    private boolean iosCatalog() {
+        return Platform.getInstance().isIOS() && "ios-catalog".equals(selectors.getProperty("custom.flow"));
+    }
+
+    private lib.ui.ios.IOSCustomKegelWorkoutPageObject iosCustomWorkout() {
+        return new lib.ui.ios.IOSCustomKegelWorkoutPageObject(driver, this::required,
+                locator -> scrollNativeTo(locator, true));
     }
 
     private void scrollNativeTo(String locator, boolean down) {
@@ -603,6 +626,12 @@ public final class KegelCasePageObject extends MainPageObject {
     }
 
     private List<Exercise> nativeSnapshot() {
+        if (iosCatalog()) {
+            List<Exercise> result = new ArrayList<>();
+            for (lib.ui.ios.IOSCustomKegelListPageObject.ExerciseRow row : iosCustomWorkout().snapshot().rows)
+                result.add(nativeExercise(row.title, row.metadata));
+            return result;
+        }
         scrollNativeTo(required("custom.totalDuration"), false);
         int totalSeconds = durationSeconds(text("custom.totalDuration"));
         if (!androidCatalog()) {

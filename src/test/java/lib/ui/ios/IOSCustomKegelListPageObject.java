@@ -22,6 +22,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Collections;
+import org.openqa.selenium.Dimension;
 import java.util.function.Function;
 
 /** Reads the recycled iOS exercise list without identifying rows by their titles alone. */
@@ -30,6 +32,21 @@ public class IOSCustomKegelListPageObject extends MainPageObject {
     private static final int FRAME_ROUNDING_TOLERANCE = 1;
     private final Function<String, String> selector;
     private final javax.xml.xpath.XPath xpath = XPathFactory.newInstance().newXPath();
+
+    /** An operation-local proof, never a cache across mutations. */
+    public static final class Snapshot {
+        public final List<ExerciseRow> rows;
+        public final String totalDuration;
+        private final PlacedRow last;
+        private final String viewportFingerprint;
+        private Snapshot(List<ExerciseRow> rows, String totalDuration, PlacedRow last, String fingerprint) {
+            this.rows = Collections.unmodifiableList(new ArrayList<>(rows));
+            this.totalDuration = totalDuration; this.last = last; this.viewportFingerprint = fingerprint;
+        }
+    }
+
+    private String observedDuration;
+    private String observedViewport;
 
     public IOSCustomKegelListPageObject(RemoteWebDriver driver, Function<String, String> selector) {
         super(driver);
@@ -71,11 +88,13 @@ public class IOSCustomKegelListPageObject extends MainPageObject {
         final List<PlacedRow> rows = new ArrayList<>();
         final List<PlacedRow> intersecting = new ArrayList<>();
         Rectangle add;
+        boolean top;
+        String duration;
         Viewport(Rectangle bounds) { this.bounds = bounds; }
         String fingerprint() {
             StringBuilder result = new StringBuilder();
             for (PlacedRow row : intersecting) result.append(row.data).append(row.bounds);
-            return result.append(" add=").append(add).toString();
+            return result.append(" add=").append(add).append(" duration=").append(duration).toString();
         }
     }
 
@@ -111,9 +130,23 @@ public class IOSCustomKegelListPageObject extends MainPageObject {
     }
 
     public List<ExerciseRow> snapshot() {
+        return capture().rows;
+    }
+
+    public Snapshot capture() {
         List<ExerciseRow> result = new ArrayList<>();
-        walk(result, -1, null);
-        return result;
+        PlacedRow last = walk(result, -1, null);
+        return new Snapshot(result, observedDuration, last, observedViewport);
+    }
+
+    /** Revalidate the unchanged tail in place instead of traversing the list a second time. */
+    public void openLastRow(Snapshot proof) {
+        Assert.assertNotNull("Cannot edit the last row of an empty snapshot", proof.last);
+        Viewport current = settledViewport(driver.manage().window().getSize());
+        Assert.assertEquals("Exercise viewport differs from the validated snapshot before editing its last row",
+                proof.viewportFingerprint, current.fingerprint());
+        WebElement row = nativeRow(proof.last);
+        row.findElement(getLocatorByString(selector.apply("custom.row.title"))).click();
     }
 
     /** The top anchor proves that this is the first row, even when later rows are identical. */
@@ -134,8 +167,9 @@ public class IOSCustomKegelListPageObject extends MainPageObject {
     }
 
     private PlacedRow walk(List<ExerciseRow> result, int target, ExerciseRow expected) {
-        rewind();
-        Viewport previous = settledViewport();
+        Dimension screen = driver.manage().window().getSize();
+        Viewport previous = rewind(screen);
+        observedDuration = previous.duration;
         ExerciseRow first = previous.intersecting.isEmpty() ? null : previous.intersecting.get(0).data;
         List<PlacedRow> oldRows = new ArrayList<>();
         int oldStart = 0;
@@ -177,18 +211,25 @@ public class IOSCustomKegelListPageObject extends MainPageObject {
                             current.intersecting.get(current.intersecting.size() - 1).bounds);
                 }
                 Assert.assertTrue("Requested exercise is absent from the complete list", target < 0);
+                observedViewport = current.fingerprint();
                 return rows.isEmpty() ? null : rows.get(rows.size() - 1);
             }
             Assert.assertTrue("Custom exercise list did not reach Add", step < MAX_SCROLLS);
             // A short drag at rest retains overlapping rows, including identical repetitions.
             lastDistance = rows.isEmpty() ? 24 : Math.max(8, Math.min(80,
                     rows.stream().mapToInt(row -> row.bounds.height).min().getAsInt() * 2 / 3));
+            // Larger drags are safe only with unique anchors; repetitions retain short steps.
+            if (rows.size() >= 3 && rows.stream().map(row -> row.data).distinct().count() == rows.size()) {
+                int span = rows.get(rows.size() - 1).bounds.y - rows.get(0).bounds.y;
+                lastDistance = Math.max(lastDistance, Math.min(current.bounds.height / 2,
+                        span - rows.stream().mapToInt(row -> row.bounds.height).max().getAsInt()));
+            }
             // Add can intersect the viewport before it is fully visible. Starting at the
             // viewport bottom would press that button instead of scrolling the exercises.
             int from = rows.isEmpty() ? current.bounds.y + current.bounds.height / 2
                     : rows.get(rows.size() - 1).bounds.y + rows.get(rows.size() - 1).bounds.height - 8;
             drag(current.bounds, lastDistance, true, from);
-            Viewport after = settledViewport();
+            Viewport after = settledViewport(screen);
             Assert.assertFalse("Custom exercise list did not move and Add is not fully visible",
                     current.fingerprint().equals(after.fingerprint()));
             previous = after;
@@ -216,23 +257,24 @@ public class IOSCustomKegelListPageObject extends MainPageObject {
         return candidates.get(0);
     }
 
-    private void rewind() {
+    private Viewport rewind(Dimension screen) {
         for (int step = 0; step < MAX_SCROLLS; step++) {
-            if (controlInViewport(selector.apply("custom.totalDuration"))) return;
-            Rectangle bounds = viewport();
+            Viewport current = settledViewport(screen);
+            if (current.top) return current;
+            Rectangle bounds = current.bounds;
             drag(bounds, Math.max(24, bounds.height / 2), false);
         }
         throw new AssertionError("Cannot establish the top of the Custom Kegel list");
     }
 
-    private Viewport settledViewport() {
+    private Viewport settledViewport(Dimension screen) {
         org.openqa.selenium.support.ui.WebDriverWait wait = createWait(10);
         wait.ignoring(StaleElementReferenceException.class)
                 .withMessage("Custom Kegel rows did not settle after scrolling");
         // A complete WDA read can take longer than the stability polling budget.
-        final String[] previous = {wait.until(ignored -> readViewport()).fingerprint()};
+        final String[] previous = {wait.until(ignored -> readViewport(screen)).fingerprint()};
         return wait.until(ignored -> {
-                    Viewport current = readViewport();
+                    Viewport current = readViewport(screen);
                     String fingerprint = current.fingerprint();
                     boolean stable = fingerprint.equals(previous[0]);
                     previous[0] = fingerprint;
@@ -240,7 +282,7 @@ public class IOSCustomKegelListPageObject extends MainPageObject {
                 });
     }
 
-    private Viewport readViewport() {
+    private Viewport readViewport(Dimension screen) {
         // Geometry, text and footer positions must belong to one accessibility snapshot.
         Document document = nativeDocument();
         Element collection = elements(document, selector.apply("custom.collection")).stream()
@@ -253,7 +295,16 @@ public class IOSCustomKegelListPageObject extends MainPageObject {
             catch (IllegalStateException absentOptionalKey) { continue; }
             for (Element footer : elements(document, locator)) if (visible(footer)) footers.add(rectangle(footer));
         }
-        Viewport view = new Viewport(viewport(rectangle(collection), footers, driver.manage().window().getSize()));
+        Viewport view = new Viewport(viewport(rectangle(collection), footers, screen));
+        for (Element total : elements(document, selector.apply("custom.totalDuration"))) {
+            if (visible(total) && contains(view.bounds, rectangle(total))) {
+                view.top = true;
+                view.duration = total.getAttribute("value");
+                if (view.duration.trim().isEmpty()) view.duration = total.getAttribute("label");
+                if (view.duration.trim().isEmpty()) view.duration = total.getAttribute("name");
+                break;
+            }
+        }
         List<Element> nativeRows = elements(document, selector.apply("custom.rows"));
         for (int ordinal = 0; ordinal < nativeRows.size(); ordinal++) {
             Element element = nativeRows.get(ordinal);
