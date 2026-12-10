@@ -459,12 +459,13 @@ public final class AllureReportSupport {
             List<StepResult> children = unwrapAndNormalizeSteps(step.getSteps(), step.getAttachments());
             step.setSteps(children);
             if (step.getName() != null
-                    && REDUNDANT_START_TEST_STEP.matcher(step.getName()).matches()
-                    && children != null && !children.isEmpty()) {
+                    && REDUNDANT_START_TEST_STEP.matcher(step.getName()).matches()) {
                 if (parentAttachments != null && step.getAttachments() != null && !step.getAttachments().isEmpty()) {
                     parentAttachments.addAll(step.getAttachments());
                 }
-                normalized.addAll(children);
+                if (children != null && !children.isEmpty()) {
+                    normalized.addAll(children);
+                }
             } else {
                 normalized.add(step);
             }
