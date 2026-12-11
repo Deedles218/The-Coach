@@ -1,10 +1,13 @@
 package tests;
 
 import lib.CoreTestCase;
+import lib.SessionStateRecoveryException;
 import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.Description;
 import org.junit.runners.model.Statement;
+import org.openqa.selenium.OutputType;
+import org.openqa.selenium.remote.RemoteWebDriver;
 
 /** Offline regression checks: no driver, account, simulator or API requests. */
 public class TestModelLifecycleUnitTests {
@@ -26,6 +29,72 @@ public class TestModelLifecycleUnitTests {
     @Test
     public void successfulLifecycleDoesNotInventFailure() {
         Assert.assertNull(evaluate(null, null));
+    }
+
+    @Test
+    public void restoreFailureStillBlocksTheClassWhenCleanupAndQuitAlsoFail() throws Throwable {
+        IllegalStateException cleanup = new IllegalStateException("Screen cleanup failed");
+        SessionStateRecoveryException recovery = new SessionStateRecoveryException("QA restore unavailable", null);
+        cleanup.addSuppressed(recovery);
+        IllegalStateException quit = new IllegalStateException("Appium quit failed");
+        CoreTestCase fixture = new CoreTestCase() {
+            {
+                driver = new RemoteWebDriver() {
+                    @Override public String getPageSource() { return "<hierarchy/>"; }
+                    @Override public <X> X getScreenshotAs(OutputType<X> target) { return null; }
+                    @Override public void quit() { throw quit; }
+                };
+            }
+            @Override protected boolean isAllureReportingEnabled() { return false; }
+            @Override protected void cleanupSessionForNextTest() { throw cleanup; }
+        };
+        String className = "tests.OfflineRestoreAndQuitFixture";
+        Statement body = new Statement() {
+            @Override public void evaluate() { }
+        };
+        try {
+            fixture.sessionLifecycle.apply(body, Description.createTestDescription(className, "failedRestoreAndQuit")).evaluate();
+            Assert.fail("Cleanup must fail the first scenario");
+        } catch (IllegalStateException failure) {
+            Assert.assertSame(cleanup, failure);
+            Assert.assertArrayEquals(new Throwable[]{recovery, quit}, failure.getSuppressed());
+        }
+
+        assertBlockedAfterRestore(className, "QA restore unavailable");
+    }
+
+    @Test
+    public void failedRestoreInsideTheScenarioAlsoBlocksTheClass() throws Throwable {
+        String className = "tests.OfflineExplicitRestoreFixture";
+        CoreTestCase fixture = new CoreTestCase() {
+            @Override protected boolean isAllureReportingEnabled() { return false; }
+        };
+        SessionStateRecoveryException recovery = new SessionStateRecoveryException("Restore before logout failed", null);
+        Statement body = new Statement() {
+            @Override public void evaluate() { throw recovery; }
+        };
+        try {
+            fixture.sessionLifecycle.apply(body, Description.createTestDescription(className, "failedExplicitRestore")).evaluate();
+            Assert.fail("Explicit restore must fail the first scenario");
+        } catch (SessionStateRecoveryException failure) {
+            Assert.assertSame(recovery, failure);
+        }
+        assertBlockedAfterRestore(className, "Restore before logout failed");
+    }
+
+    private static void assertBlockedAfterRestore(String className, String reason) throws Throwable {
+        CoreTestCase next = new CoreTestCase() {
+            @Override protected boolean isAllureReportingEnabled() { return false; }
+        };
+        Statement dependent = new Statement() {
+            @Override public void evaluate() { Assert.fail("Dependent scenario must be blocked"); }
+        };
+        try {
+            next.sessionLifecycle.apply(dependent, Description.createTestDescription(className, "next")).evaluate();
+            Assert.fail("Dependent scenario must report an unmet precondition");
+        } catch (org.junit.AssumptionViolatedException failure) {
+            Assert.assertTrue(failure.getMessage().contains(reason));
+        }
     }
 
     @Test

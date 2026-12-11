@@ -32,6 +32,9 @@ public class MasterclassTests extends CoreTestCase {
                 coach.ensureExistingProgressUserIsLoggedIn(account.getEmail(), account.getOtp());
             }
         }
+        if (accountUserDataEnabled()) {
+            saveAccountUserData(lib.TestData.existingProgressAccountEmail());
+        }
         if (Boolean.getBoolean("masterclass.prepareOnboarding")) {
             Assert.assertTrue("This fixture preparation is Android-only", lib.Platform.getInstance().isAndroid());
             lib.ui.android.AndroidOnboardingPageObject onboarding =

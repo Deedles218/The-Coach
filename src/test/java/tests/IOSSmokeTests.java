@@ -59,6 +59,7 @@ public class IOSSmokeTests extends CoreTestCase {
         coach.openToday();
         coach.openProfile();
         coach.assertProfileSmokeContentIsDisplayed();
+        restoreAccountUserData();
         coach.logOut();
         coach.waitForStartScreen();
     }

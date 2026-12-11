@@ -37,6 +37,7 @@ public final class TestFlightHandoff {
                 udid != null && udid.matches("(?i)(?:[0-9a-f]{8}-[0-9a-f]{16}|[0-9a-f]{40})"));
         Assert.assertTrue("Unsupported TestFlight operation", java.util.Arrays.asList(
                 "prepare-clean-rc", "install-previous", "install-rc", "reinstall-rc", "ensure-rc").contains(phase));
+        if ("ensure-rc".equals(phase)) CoreTestCase.restoreBeforeTestFlightHandoff(driver);
         try {
             exchange(driver, phase, directory);
         } catch (InterruptedException error) {

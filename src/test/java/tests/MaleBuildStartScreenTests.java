@@ -83,7 +83,7 @@ public class MaleBuildStartScreenTests extends CoreTestCase {
 
     @Test
     @Features(value = {@Feature(value = "Male start screen"), @Feature(value = "Authorization")})
-    @DisplayName("Male build login with ds account and OTP")
+    @DisplayName("Male build login with the configured account and OTP")
     @Description("Logs in on the male build using the secret-backed test account and verifies the authorized dashboard.")
     @Step("Start test test02MaleBuildLoginWithDsAccountAndOtp")
     @Severity(value = SeverityLevel.BLOCKER)
@@ -108,6 +108,7 @@ public class MaleBuildStartScreenTests extends CoreTestCase {
         page.waitForElementPresent(OTP_SCREEN_TITLE, "Male build OTP screen did not open", 20);
         typeOtpCode(account.getOtp());
         page.waitForElementPresent(AUTHORIZED_DASHBOARD_MARKER, "Male build did not open authorized dashboard after OTP", 30);
+        saveAccountUserData(account.getEmail());
     }
 
     private void ensureStartScreen(MainPageObject page) {

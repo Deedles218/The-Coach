@@ -103,6 +103,7 @@ public class OnboardingPaywallTests extends CoreTestCase {
         );
         onboarding.completeNewUserJourneyToPaywall(goal);
         paywall.assertPaywallIsDisplayed();
+        saveNewOnboardingAccountUserData();
         return paywall;
     }
 

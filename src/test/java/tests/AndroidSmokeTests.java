@@ -113,6 +113,7 @@ public class AndroidSmokeTests extends AndroidTestCase {
         coachFlow.openToday();
         coachFlow.openProfile();
         coachFlow.assertProfileSmokeContentIsDisplayed();
+        restoreAccountUserData();
         coachFlow.logOut();
         coachFlow.waitForStartScreen();
     }

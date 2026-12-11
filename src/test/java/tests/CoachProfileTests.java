@@ -106,6 +106,7 @@ public class CoachProfileTests extends CoreTestCase {
         TestData.TestAccount account = TestData.existingProgressAccount();
         coachFlow.ensureExistingProgressUserIsLoggedIn(account.getEmail(), account.getOtp());
         coachFlow.openProfile();
+        restoreAccountUserData();
         coachFlow.logOut();
         coachFlow.waitForStartScreen();
     }

@@ -1,8 +1,10 @@
 """Offline checks of fixture restoration and mutation boundaries, not API results."""
+from contextlib import contextmanager
 from copy import deepcopy
 import hashlib
 import io
 import json
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -11,6 +13,7 @@ import check_program_selection_api as checks
 
 class FakeSession:
     def __init__(self):
+        self.read_only = False
         self.main = 'main'
         self.secondary = ['one', 'two']
         self.active = 'main'
@@ -56,6 +59,35 @@ class FakeSession:
 
 
 class ProgramSelectionSafetyTests(unittest.TestCase):
+    def test_live_negative_api_check_restores_even_after_an_unexpected_mutation(self):
+        session = FakeSession()
+        session.uid = 'fixtureIdentity123456789'
+        session.expected_email = 'qa@example.invalid'
+        session.bad_mutation = True
+        args = SimpleNamespace(operation='activate-unadded', platform='ios', device='fixture-device',
+                               bundle='com.vamapps.preprod.The-Coach')
+        original = session.snapshot()
+        events = []
+
+        @contextmanager
+        def account_snapshot(source, email, uid):
+            self.assertEqual((args.device, args.bundle), (source.device, source.app))
+            self.assertEqual((session.expected_email, session.uid), (email, uid))
+            events.append('saved')
+            try:
+                yield
+            finally:
+                session.active = original['active']
+                events.append('restored')
+
+        with patch.object(checks, 'preserve', side_effect=account_snapshot), \
+                patch.object(checks, 'restore') as legacy_restore:
+            with self.assertRaisesRegex(AssertionError, 'changed account'):
+                checks.run_command(session, args, {})
+        legacy_restore.assert_not_called()
+        self.assertEqual(['saved', 'restored'], events)
+        self.assertEqual(original, session.snapshot())
+
     def test_day_progress_is_retained_without_private_or_unrelated_fields(self):
         row = {'program_id': 'day_program', 'current_program_day': 9,
                'current_stage': 2, 'total_stages': 5, 'total_program_stages': 35,
@@ -74,6 +106,45 @@ class ProgramSelectionSafetyTests(unittest.TestCase):
         self.assertEqual([('unadded/add_and_activate/', None)], session.writes)
         self.assertEqual('unadded', evidence['after']['main']['program_id'])
         self.assertEqual([], evidence['after']['secondary'])
+
+    def test_first_activation_command_restores_without_losing_the_activation_evidence(self):
+        session = self.fresh_ui_session()
+        session.uid = session.expected_uid = 'fixtureIdentity123456789'
+        session.expected_email = None
+        args = SimpleNamespace(operation='first-activation', platform='ios', device='fixture-device',
+                               bundle='com.vamapps.preprod.The-Coach', program='unadded')
+        original = session.snapshot()
+        evidence = {}
+
+        @contextmanager
+        def account_snapshot(source, email, uid):
+            self.assertEqual((args.device, args.bundle, '', session.uid), (source.device, source.app, email, uid))
+            self.assertEqual([], session.writes)
+            try:
+                yield
+            finally:
+                self.assertEqual('unadded', session.main)
+                session.main = session.active = None
+
+        with patch.dict(checks.os.environ, {'COACH_PROGRAM_SELECTION_CASE': 'COA-9797'}, clear=True), \
+                patch.object(checks, 'preserve', side_effect=account_snapshot) as preserve:
+            checks.run_command(session, args, evidence)
+        preserve.assert_called_once()
+        self.assertTrue(evidence['restored'])
+        self.assertEqual('unadded', evidence['after']['active'])
+        self.assertEqual(original, session.snapshot())
+
+    def test_first_activation_command_requires_a_bound_profile_before_save(self):
+        session = self.fresh_ui_session()
+        session.uid = 'fixtureIdentity123456789'
+        args = SimpleNamespace(operation='first-activation', platform='ios', device='fixture-device',
+                               bundle='com.vamapps.preprod.The-Coach', program='unadded')
+        with patch.dict(checks.os.environ, {'COACH_PROGRAM_SELECTION_CASE': 'COA-9797'}, clear=True), \
+                patch.object(checks, 'preserve') as preserve:
+            with self.assertRaisesRegex(AssertionError, 'dedicated COA-9797 UID'):
+                checks.run_command(session, args, {})
+        preserve.assert_not_called()
+        self.assertEqual([], session.writes)
 
     def test_activation_transport_rejects_body_and_scope_before_network_access(self):
         session = checks.Session.__new__(checks.Session)

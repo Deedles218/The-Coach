@@ -22,6 +22,7 @@ public class AndroidTestModelTests extends AndroidTestCase {
         onboarding.closePaywallsAndPopupsUntil(() -> onboarding.isJourneySelectionVisible()
                 || onboarding.isRequiredEmailVisible() || onboarding.isElementVisible("id:"
                 + Platform.getInstance().getAndroidAppPackage() + ":id/nav_graph_daily"));
+        saveFreshAndroidAccountUserData();
         if (onboarding.isJourneySelectionVisible()) {
             AndroidProgramSelectionPageObject selection = new AndroidProgramSelectionPageObject(driver);
             String main = selection.showMyJourney();
@@ -51,8 +52,10 @@ public class AndroidTestModelTests extends AndroidTestCase {
         coach.assertSingleOtp(account.getEmail());coach.typeSecurityCode(account.getOtp());
         coach.closeOtpConfirmationIfPresent();coach.assertProfileEmail(account.getEmail());
         coach.assertAuthorizedDashboardIsDisplayed();
-        Assert.assertEquals("CONNECT authorized a different identity",System.getenv("COACH_EXPECTED_ACCOUNT_UID"),
+        String expectedUid = System.getenv("COACH_EXPECTED_ACCOUNT_UID");
+        Assert.assertEquals("CONNECT authorized a different identity",expectedUid,
                 AndroidModuleEvidence.currentUidAfterAuthentication(driver,boundary));
+        saveAccountUserData(account.getEmail(), expectedUid);
     }
     @Test @Issue("COA-7950") public void testAnonymousConnectRejectsInvalidEmailWithoutNavigation() {
         AndroidEmailEnforcementPageObject coach=anonymousConnect();

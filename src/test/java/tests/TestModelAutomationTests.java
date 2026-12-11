@@ -75,6 +75,7 @@ public class TestModelAutomationTests extends CoreTestCase {
         if (resumed) SimulatorTestIdentity.requireOwnedAnonymousMailFixture(uid);
         mail.openAnonymousEmailForm();
         if (!resumed) SimulatorTestIdentity.recordCreatedAnonymousMailFixture(uid);
+        saveAccountUserData(null, uid);
         return mail;
     }
 

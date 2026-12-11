@@ -114,6 +114,8 @@ public class IOSProgramCalendarScenarios extends IOSPreprodTestCase {
         ProgramCalendarState state = ProgramCalendarState.capture(System.getenv("COACH_PROGRAM_SELECTION_UID"),
                 Platform.getInstance().getIOSBundleId(), deviceTime, content, selection);
         today.assertCurrentDailyContent(content, selection.active());
+        saveAccountUserData(System.getenv("COACH_PROGRAM_SELECTION_EMAIL"),
+                System.getenv("COACH_PROGRAM_SELECTION_UID"));
         Allure.addAttachment("Calendar observation", "application/json",
                 new org.openqa.selenium.json.Json().toJson(state.raw()), "json");
         return state;

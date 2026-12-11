@@ -14,7 +14,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from read_android_module_content import adb, session, NoRedirect, HOST as ANDROID_HOST
+from read_android_module_content import adb, api_host, session, NoRedirect, HOST as ANDROID_HOST
 from ios_device_evidence import read_identity, url_cache_snapshot
 
 PREPROD_HOST = "https://coach-preprod-cf87bfd42b85.herokuapp.com"
@@ -44,7 +44,7 @@ def read_android(serial, expected_uid):
     build = re.search(r"versionCode=(\d+)", package)
     if not version or not build:
         raise RuntimeError("Installed Android build metadata is unavailable")
-    active = fetch_user(ANDROID_HOST, {"Authorization": "FirebaseToken " + token,
+    active = fetch_user(api_host(), {"Authorization": "FirebaseToken " + token,
                         "AppVersion": version[1], "BuildVersion": build[1],
                         "X-Gender": "male", "Language": "en", "Cache-Control": "no-cache"})
     return {"uid": uid, "subscriptionActive": active}

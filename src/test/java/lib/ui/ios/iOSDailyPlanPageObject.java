@@ -310,7 +310,8 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
         // Current builds expose the program in the Today header next to
         // Bookmarks. Titles restored from accounts are not a fixed catalog.
         String header = "//XCUIElementTypeButton[@name='nav bar bookmarks' and @visible='true']"
-                + "/parent::XCUIElementTypeOther/XCUIElementTypeOther[1]/XCUIElementTypeOther[1]"
+                + "/parent::XCUIElementTypeOther/XCUIElementTypeOther[1]"
+                + "/XCUIElementTypeOther[XCUIElementTypeStaticText[@visible='true']][1]"
                 + "/XCUIElementTypeStaticText[@visible='true']";
         // Keep the observed older-build labels only when this header is absent.
         // Apply the common Today guard once, keeping the XPath below parser complexity limits.

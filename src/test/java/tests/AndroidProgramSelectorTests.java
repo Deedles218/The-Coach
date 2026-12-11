@@ -41,9 +41,17 @@ public class AndroidProgramSelectorTests extends AndroidTestCase {
         }
     }
     private void restore() {
-        today.dismissSelectorIfOpen();
-        today.openTodayTab();
-        if(!original.equalsIgnoreCase(today.getActiveProgramName())) { today.openProgramSelector();today.selectProgram(original); }
+        if (hasAccountUserDataSnapshot()) {
+            restoreAccountUserDataAndReopen();
+            today.openTodayTab();
+        } else {
+            today.dismissSelectorIfOpen();
+            today.openTodayTab();
+            if (!original.equalsIgnoreCase(today.getActiveProgramName())) {
+                today.openProgramSelector();
+                today.selectProgram(original);
+            }
+        }
         today.waitForSelectedProgram(original);
         Assert.assertEquals("Original stage changed",day,today.getCurrentDayLabel());
         Assert.assertEquals("Original progress changed",progress,today.getProgramProgressValue());

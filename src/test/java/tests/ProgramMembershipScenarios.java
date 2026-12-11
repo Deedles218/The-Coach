@@ -158,9 +158,10 @@ public class ProgramMembershipScenarios extends CoreTestCase {
 
     @Test @Issue("COA-9797")
     public void firstValidActivationWithoutMainCreatesMainAndActiveWithNoSecondary() throws Exception {
-        MobileCaseFixture f = prepare("COA-9797");
+        MobileCaseFixture f = MobileCaseFixture.load("COA-9797");
         String id = f.required("first.id");
         ProgramSelectionState after = ProgramSelectionApi.activateFirstProgram(id);
+        closeAndReopenCoachApplication();
         after.assertRoles(id, Collections.emptyList());
         after.assertActive(id);
     }

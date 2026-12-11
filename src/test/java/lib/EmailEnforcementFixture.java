@@ -112,6 +112,22 @@ public final class EmailEnforcementFixture {
                 "--device", device, "--bundle", bundle, "--mode", mode)), mode, app);
     }
 
+    public static Map<String, Object> currentPreprodAccountEvidence() throws Exception {
+        Platform platform = Platform.getInstance();
+        if (platform.isAndroid()) {
+            return readEvidence(new ArrayList<>(Arrays.asList("python3", "scripts/read_android_email_enforcement.py",
+                    "--device", AndroidDevice.emailRegressionSerial(), "--package", platform.getAndroidAppPackage(),
+                    "--mode", "account")), "account", null);
+        }
+        String bundle = platform.getIOSBundleId();
+        Assert.assertTrue("Email regression snapshots require the installed iOS preprod bundle",
+                platform.isIOS() && Arrays.asList("com.vamapps.preprod.The-Coach",
+                        "com.vamapps.preprod.The-Coach-for-her").contains(bundle));
+        String device = SimulatorTestIdentity.deviceUdid();
+        Assert.assertTrue("Supply the explicit test device UDID", device != null && !device.trim().isEmpty());
+        return iosEvidence(device, bundle, "account", null);
+    }
+
     private static Map<String, Object> readEvidence(List<String> args, String mode, String app) throws Exception {
         if (app != null) args.addAll(Arrays.asList("--app", app));
         Map<String, Object> state = new Json().toType(run(args), Map.class);
@@ -156,6 +172,15 @@ public final class EmailEnforcementFixture {
     public static void assertUnlinked(Map<String, Object> state) {
         Assert.assertEquals("Fixture already has an email", Boolean.FALSE, state.get("emailPresent"));
         Assert.assertEquals("Fixture already has a confirmed email", Boolean.FALSE, state.get("emailVerified"));
+    }
+
+    public static String unlinkedFirebaseUidBinding(Map<String, Object> state) {
+        assertUnlinked(state);
+        Object identity = state.get("identity");
+        Object fingerprint = identity instanceof Map ? ((Map<?, ?>) identity).get("firebase") : identity;
+        Assert.assertTrue("Missing Firebase identity fingerprint in preprod account evidence",
+                fingerprint instanceof String && ((String) fingerprint).matches("[a-f0-9]{64}"));
+        return "sha256:" + fingerprint;
     }
 
     public static void assertNewerBuild(Map<String, Object> before, Map<String, Object> update) {

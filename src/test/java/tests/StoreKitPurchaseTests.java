@@ -11,6 +11,7 @@ import io.qameta.allure.Step;
 import io.qameta.allure.junit4.DisplayName;
 import lib.CoreTestCase;
 import lib.Platform;
+import lib.SimulatorTestIdentity;
 import lib.ui.CoachFlowPageObject;
 import lib.ui.SubscriptionPageObject;
 import lib.ui.factories.CoachFlowPageObjectFactory;
@@ -27,7 +28,7 @@ public class StoreKitPurchaseTests extends CoreTestCase {
     @Description("Runs the onboarding-to-paywall flow in an explicitly enabled StoreKit sandbox, confirms the purchase, and verifies premium access from Profile.")
     @Step("Start test testStartFreeTrialInStoreKitSandbox")
     @Severity(value = SeverityLevel.BLOCKER)
-    public void testStartFreeTrialInStoreKitSandbox() {
+    public void testStartFreeTrialInStoreKitSandbox() throws Exception {
         requireIOSPlatform();
 
         requireStoreKitSandboxAndPurchaseApproval();
@@ -50,7 +51,7 @@ public class StoreKitPurchaseTests extends CoreTestCase {
     @Description("Opens the current subscription paywall in StoreKit sandbox and verifies that Restore Purchases either restores access or shows an explicit sandbox result such as an expired subscription.")
     @Step("Start test testRestorePurchasesInStoreKitSandbox")
     @Severity(value = SeverityLevel.BLOCKER)
-    public void testRestorePurchasesInStoreKitSandbox() {
+    public void testRestorePurchasesInStoreKitSandbox() throws Exception {
         requireIOSPlatform();
 
         requireStoreKitSandboxAndPurchaseApproval();
@@ -58,7 +59,7 @@ public class StoreKitPurchaseTests extends CoreTestCase {
         subscription.restorePurchases();
     }
 
-    private SubscriptionPageObject openConfiguredPaywall() {
+    private SubscriptionPageObject openConfiguredPaywall() throws Exception {
         CoachFlowPageObject coachFlow = CoachFlowPageObjectFactory.get(driver);
         Assert.assertNotNull("Coach page object is not available for current platform", coachFlow);
 
@@ -74,6 +75,7 @@ public class StoreKitPurchaseTests extends CoreTestCase {
         SubscriptionPageObject subscription = SubscriptionPageObjectFactory.get(driver);
         Assert.assertNotNull("Subscription page object is not available for current platform", subscription);
         subscription.assertPaywallIsDisplayed();
+        if (accountUserDataEnabled()) saveAccountUserData(null, SimulatorTestIdentity.currentUid());
         return subscription;
     }
 

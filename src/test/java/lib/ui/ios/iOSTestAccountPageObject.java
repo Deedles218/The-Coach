@@ -1,6 +1,7 @@
 package lib.ui.ios;
 
 import lib.Platform;
+import lib.CoreTestCase;
 import lib.RestoringTestAction;
 import lib.TestData;
 import lib.ui.CoachFlowPageObject;
@@ -135,6 +136,7 @@ public final class iOSTestAccountPageObject extends MainPageObject {
         coach.assertOtpScreenIsDisplayedForEmail(email);
         coach.typeSecurityCode(otp);
         coach.completeAuthorizationAfterSecurityCode();
+        CoreTestCase.checkpointAuthenticatedAccount(driver, email);
     }
 
     public boolean resumeAnonymousMailProfile() {
@@ -199,6 +201,7 @@ public final class iOSTestAccountPageObject extends MainPageObject {
         coach.completeAuthorizationAfterSecurityCode();
         coach.openProfile();
         Assert.assertFalse("Existing test account is not linked", isElementVisible("id:CONNECT"));
+        CoreTestCase.checkpointAuthenticatedAccount(driver, account.getEmail());
         return true;
     }
 

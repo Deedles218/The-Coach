@@ -29,9 +29,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -39,9 +48,14 @@ import java.util.concurrent.ConcurrentMap;
 public class CoreTestCase {
     private static final ConcurrentMap<String, String> BLOCKED_TEST_CLASSES =
             new ConcurrentHashMap<String, String>();
+    private static final ThreadLocal<CoreTestCase> ACTIVE_TEST = new ThreadLocal<>();
     protected RemoteWebDriver driver;
     private Description activeDescription;
     private boolean appReinstalledDuringCleanup;
+    private boolean accountDataRestored;
+    private final Map<String, AccountUserDataSnapshot> accountSnapshots = new LinkedHashMap<>();
+    private final Set<RemoteWebDriver> additionalAccountSessions =
+            Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<String, Integer> artifactCaptures = new HashMap<>();
 
     @Rule
@@ -61,6 +75,8 @@ public class CoreTestCase {
                     String scenarioStep = reportingEnabled
                             ? AllureReportSupport.startScenario(description)
                             : null;
+                    CoreTestCase previousTest = ACTIVE_TEST.get();
+                    ACTIVE_TEST.set(CoreTestCase.this);
                     try {
                         Assume.assumeTrue(
                                 "BLOCKED: Session state recovery failed earlier in this class: " + blockedReason,
@@ -69,6 +85,7 @@ public class CoreTestCase {
                         base.evaluate();
                     } catch (Throwable failure) {
                         primaryFailure = failure;
+                        blockClassAfterFailedRecovery(description, failure);
                         // Capture before teardown closes the Appium session. The
                         // previous TestWatcher ran after @After and saw driver=null.
                         if (reportingEnabled && !(failure instanceof AssumptionViolatedException)) {
@@ -81,14 +98,10 @@ public class CoreTestCase {
                             AllureReportSupport.finishScenario(scenarioStep, primaryFailure);
                         }
                         try {
-                            tearDown();
+                            RestoringTestAction.run(CoreTestCase.this::tearDown,
+                                    CoreTestCase.this::restoreAccountUserData);
                         } catch (Throwable teardownFailure) {
-                            if (containsSessionRecoveryFailure(teardownFailure)) {
-                                BLOCKED_TEST_CLASSES.put(
-                                        description.getClassName(),
-                                        TestData.sanitizeSensitiveData(teardownFailure.getMessage())
-                                );
-                            }
+                            blockClassAfterFailedRecovery(description, teardownFailure);
                             if (primaryFailure == null) {
                                 if (reportingEnabled) {
                                     AllureReportSupport.attachFailureContext(teardownFailure, description);
@@ -101,6 +114,9 @@ public class CoreTestCase {
                             addFailureTypeLabel(primaryFailure);
                         } finally {
                             activeDescription = null;
+                            additionalAccountSessions.clear();
+                            if (previousTest == null) ACTIVE_TEST.remove();
+                            else ACTIVE_TEST.set(previousTest);
                         }
                     }
                 }
@@ -133,24 +149,185 @@ public class CoreTestCase {
 
     @Step("Remove driver and session")
     public void tearDown() {
-        if (driver != null) {
-            appReinstalledDuringCleanup = false;
-            try {
-                try {
-                    cleanupSessionForNextTest();
-                    reinstallApplicationIfConfigured();
-                } catch (Throwable teardownFailure) {
-                    captureFailureArtifacts(teardownFailure, activeDescription);
-                    addFailureTypeLabel(teardownFailure);
-                    throw teardownFailure;
-                }
-            } finally {
+        if (driver == null) return;
+        appReinstalledDuringCleanup = false;
+        try {
+            RestoringTestAction.run(this::finishAccountSession, () -> {
                 try {
                     driver.quit();
                 } finally {
                     driver = null;
                 }
+            });
+        } catch (RuntimeException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new IllegalStateException("Account session cleanup failed", failure);
+        }
+    }
+
+    private void finishAccountSession() throws Exception {
+        try {
+            RestoringTestAction.run(this::cleanupSessionForNextTest, () -> {
+                restoreAccountUserData();
+                reopenAfterAccountRestore();
+            });
+            reinstallApplicationIfConfigured();
+        } catch (Exception | Error failure) {
+            captureFailureArtifacts(failure, activeDescription);
+            addFailureTypeLabel(failure);
+            throw failure;
+        }
+    }
+
+    /** Used by native auth and identity checks on the test's own driver. */
+    public static void checkpointAuthenticatedAccount(RemoteWebDriver session, String verifiedEmail) {
+        CoreTestCase test = ACTIVE_TEST.get();
+        if (test != null && session != null
+                && (test.driver == session || test.additionalAccountSessions.contains(session))) {
+            test.saveAccountUserData(session, verifiedEmail, null);
+        }
+    }
+
+    /** Register another Appium session after checking it is available for this test. */
+    protected final void includeAdditionalAccountSession(RemoteWebDriver session) {
+        additionalAccountSessions.add(java.util.Objects.requireNonNull(session));
+    }
+
+    /** Used after an API fixture has verified its attached preprod installation. */
+    public static void checkpointPreparedAccount(String email, String uid) {
+        CoreTestCase test = ACTIVE_TEST.get();
+        if (test != null && test.driver != null
+                && Boolean.parseBoolean(System.getProperty("coach.qa.userdata.enabled", "true"))) {
+            test.saveVerifiedAccountUserData(test.driver, email, uid);
+        }
+    }
+
+    /** Restore while the installation that owns the QA session is still available. */
+    static void restoreBeforeTestFlightHandoff(RemoteWebDriver session) {
+        CoreTestCase test = ACTIVE_TEST.get();
+        if (test != null && test.driver == session) test.restoreAccountUserData();
+    }
+
+    /** Call after authentication and before the first scenario-specific mutation. */
+    protected final void saveAccountUserData(String verifiedEmail) {
+        saveAccountUserData(verifiedEmail, null);
+    }
+
+    protected final void saveAccountUserData(String email, String uid) {
+        saveAccountUserData(driver, email, uid);
+    }
+
+    protected final boolean accountUserDataEnabled() {
+        String configured = System.getProperty("coach.qa.userdata.enabled");
+        return configured == null ? accountUserDataEnabledByDefault() : Boolean.parseBoolean(configured);
+    }
+
+    protected boolean accountUserDataEnabledByDefault() {
+        String environment = TestData.configuredFixtureEnvironment();
+        if (environment != null) return "preprod".equalsIgnoreCase(environment);
+        if (Platform.getInstance().isAndroid()) {
+            String reviewedApk = System.getenv("COACH_ANDROID_EVIDENCE_APK_SHA256");
+            return reviewedApk != null && !reviewedApk.isEmpty();
+        }
+        if (!Platform.getInstance().isIOS()) return false;
+        String bundle = AccountUserDataSnapshot.iosAccountBundle(driver);
+        return "com.vamapps.preprod.The-Coach".equals(bundle) || "com.vamapps.preprod.The-Coach-for-her".equals(bundle);
+    }
+
+    /** Call after a scenario starts from Welcome and creates its own anonymous profile. */
+    protected final void saveNewOnboardingAccountUserData() {
+        if (!accountUserDataEnabled()) return;
+        if (Platform.getInstance().isAndroid()) {
+            saveFreshAndroidAccountUserData();
+            return;
+        }
+        requireIOSPlatform();
+        String uid;
+        try {
+            uid = SimulatorTestIdentity.currentUid();
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while reading the new iOS QA profile", failure);
+        } catch (Exception failure) {
+            throw new IllegalStateException("Cannot identify the new iOS QA profile", failure);
+        }
+        saveAccountUserData(null, uid);
+    }
+
+    /** Call when a case has just created its own anonymous Android profile. */
+    protected final void saveFreshAndroidAccountUserData() {
+        if (!accountUserDataEnabled()) return;
+        Assert.assertTrue("A freshly installed Android app must own this anonymous profile",
+                Platform.getInstance().isFreshAndroidInstallConfigured());
+        accountSnapshots.computeIfAbsent("fresh-android", ignored -> AccountUserDataSnapshot.saveFreshAndroid(driver));
+    }
+
+    private void saveAccountUserData(RemoteWebDriver session, String email, String uid) {
+        if (!accountUserDataEnabled()) return;
+        saveVerifiedAccountUserData(session, email, uid);
+    }
+
+    private void saveVerifiedAccountUserData(RemoteWebDriver session, String email, String uid) {
+        String expectedEmail = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+        String expectedUid = uid == null ? "" : uid.trim();
+        if (expectedEmail.isEmpty() && expectedUid.isEmpty()) {
+            throw new IllegalStateException("Bind the prepared QA account to its email or dedicated Firebase UID");
+        }
+        String account = expectedEmail.isEmpty() ? expectedUid : expectedEmail;
+        if (!accountSnapshots.containsKey(account)) {
+            accountSnapshots.put(account, AccountUserDataSnapshot.save(session, expectedEmail, expectedUid));
+        }
+    }
+
+    protected final boolean hasAccountUserDataSnapshot() {
+        return !accountSnapshots.isEmpty();
+    }
+
+    protected final void restoreAccountUserData() {
+        if (accountSnapshots.isEmpty()) return;
+        List<AccountUserDataSnapshot> snapshots = new ArrayList<>(accountSnapshots.values());
+        accountSnapshots.clear();
+        Collections.reverse(snapshots);
+        SessionStateRecoveryException recovery = null;
+        for (AccountUserDataSnapshot snapshot : snapshots) {
+            try {
+                snapshot.restore();
+            } catch (RuntimeException failure) {
+                if (recovery == null) {
+                    recovery = new SessionStateRecoveryException("The preprod QA account snapshot could not be restored", failure);
+                } else {
+                    recovery.addSuppressed(failure);
+                }
             }
+        }
+        if (recovery != null) throw recovery;
+        accountDataRestored = true;
+    }
+
+    private void reopenAfterAccountRestore() {
+        if (!accountDataRestored) return;
+        if (appReinstalledDuringCleanup || "reinstall".equals(TestData.testIsolationMode())
+                || Platform.getInstance().isFreshAndroidInstallConfigured()) {
+            accountDataRestored = false;
+            return;
+        }
+        reopenRestoredAccount();
+    }
+
+    /** Restore and refresh the app before the scenario checks its original state. */
+    protected final void restoreAccountUserDataAndReopen() {
+        restoreAccountUserData();
+        reopenRestoredAccount();
+    }
+
+    private void reopenRestoredAccount() {
+        if (!accountDataRestored) return;
+        accountDataRestored = false;
+        try {
+            closeAndReopenCoachApplication();
+        } catch (RuntimeException failure) {
+            throw new SessionStateRecoveryException("The app could not be reopened after restoring QA account data", failure);
         }
     }
 
@@ -171,6 +348,9 @@ public class CoreTestCase {
         if (coachFlow == null) {
             return;
         }
+        // Android recovery can reinstall the app. Both platforms may need
+        // the current SDK session to refresh authorization for restoration.
+        restoreAccountUserData();
         if (Platform.getInstance().isAndroid()) {
             appReinstalledDuringCleanup =
                     new AndroidSessionStateController(driver, coachFlow).restoreWelcome();
@@ -210,15 +390,21 @@ public class CoreTestCase {
         apps.installApp(appPath);
     }
 
-    private boolean containsSessionRecoveryFailure(Throwable failure) {
-        Throwable current = failure;
-        while (current != null) {
+    private static void blockClassAfterFailedRecovery(Description description, Throwable failure) {
+        Deque<Throwable> pending = new ArrayDeque<>();
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        pending.add(failure);
+        while (!pending.isEmpty()) {
+            Throwable current = pending.removeFirst();
+            if (!visited.add(current)) continue;
             if (current instanceof SessionStateRecoveryException) {
-                return true;
+                BLOCKED_TEST_CLASSES.putIfAbsent(description.getClassName(),
+                        TestData.sanitizeSensitiveData(current.getMessage()));
+                return;
             }
-            current = current.getCause();
+            if (current.getCause() != null) pending.add(current.getCause());
+            Collections.addAll(pending, current.getSuppressed());
         }
-        return false;
     }
 
     private void addFailureTypeLabel(Throwable failure) {

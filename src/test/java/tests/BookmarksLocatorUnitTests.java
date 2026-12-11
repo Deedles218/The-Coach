@@ -366,6 +366,23 @@ public class BookmarksLocatorUnitTests {
     }
 
     @Test
+    public void todayHeaderCanContainASpacerBeforeTheProgramTitle() throws Exception {
+        String xml = "<root><XCUIElementTypeOther><XCUIElementTypeOther><XCUIElementTypeOther/>"
+                + "<XCUIElementTypeOther><XCUIElementTypeStaticText name='Last Longer' visible='true'/>"
+                + "<XCUIElementTypeImage/></XCUIElementTypeOther><XCUIElementTypeOther>"
+                + "<XCUIElementTypeStaticText name='0%' visible='true'/></XCUIElementTypeOther>"
+                + "</XCUIElementTypeOther><XCUIElementTypeButton name='nav bar bookmarks' visible='true'/>"
+                + "</XCUIElementTypeOther><XCUIElementTypeButton name='Today' value='1' visible='true'/></root>";
+        Object document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(
+                new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        String locator = lib.ui.ios.iOSDailyPlanPageObject.activeProgramTitleLocator().substring(6);
+        NodeList found = (NodeList) XPathFactory.newInstance().newXPath()
+                .evaluate(locator, document, XPathConstants.NODESET);
+        Assert.assertEquals(1, found.getLength());
+        Assert.assertEquals("Last Longer", found.item(0).getAttributes().getNamedItem("name").getNodeValue());
+    }
+
+    @Test
     public void legacyProgramLabelsAreAcceptedOnlyOnSelectedToday() throws Exception {
         String locator = lib.ui.ios.iOSDailyPlanPageObject.activeProgramTitleLocator().substring(6);
         for (boolean today : new boolean[]{true, false}) {

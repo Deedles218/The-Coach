@@ -2,6 +2,7 @@
 """Run Android parity suites with credentials from the approved local Keychain."""
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -96,6 +97,21 @@ def main():
             os.environ.get("GOOGLE_PLAY_LICENSE_TESTER", "").lower() != "true"
             or os.environ.get("PURCHASE_ALLOW", "").lower() != "true"):
         parser.error("Billing requires GOOGLE_PLAY_LICENSE_TESTER=true and PURCHASE_ALLOW=true")
+    env = os.environ.copy()
+    reviewed_sha = env.get("COACH_ANDROID_EVIDENCE_APK_SHA256")
+    updated_sha = env.pop("COACH_ANDROID_EVIDENCE_UPDATED_APK_SHA256", None)
+    fixture_environment = env.get("COACH_FIXTURE_ENVIRONMENT")
+    if args.suite == "update" and (updated_sha or (fixture_environment or "").lower() == "preprod"):
+        if fixture_environment is not None and fixture_environment.lower() != "preprod":
+            parser.error("Reviewed preprod update APKs require COACH_FIXTURE_ENVIRONMENT=preprod")
+        require_reviewed_apk(parser, args.old_apk, reviewed_sha)
+        require_reviewed_apk(parser, args.new_apk, updated_sha)
+        env.update(COACH_FIXTURE_ENVIRONMENT="preprod",
+                   COACH_ANDROID_EVIDENCE_PACKAGE=APP_VARIANTS[args.variant][0],
+                   COACH_ANDROID_EVIDENCE_UPDATED_APK_SHA256=updated_sha)
+    elif args.suite != "update" and reviewed_sha and fixture_environment is None:
+        require_reviewed_apk(parser, args.new_apk, reviewed_sha)
+        env["COACH_FIXTURE_ENVIRONMENT"] = "preprod"
     missing_environment = [name for name in SUITE_ENV_REQUIREMENTS.get(args.suite, ())
                            if not os.environ.get(name)]
     if missing_environment:
@@ -120,7 +136,6 @@ def main():
     adb = os.environ.get("ADB", "adb")
     version = subprocess.check_output([adb, "-s", args.serial, "shell", "getprop", "ro.build.version.release"],
                                       text=True, timeout=15).strip()
-    env = os.environ.copy()
     env.update(COACH_EXISTING_PROGRESS_EMAIL=record["email"], COACH_EXISTING_PROGRESS_OTP=record["otp"],
                COACH_DAILY_PLAN_DAY="Stage 1", COACH_FIXTURE_RESET_MODE="prebuilt", COACH_ACCOUNT_VARIANT=args.variant,
                ANDROID_APP_VARIANT=args.variant, TEST_ISOLATION_MODE="logout")
@@ -188,6 +203,17 @@ def main():
                 shutil.copy2(source, destination)
     print("Android parity artifacts:", archive)
     return code
+
+
+def require_reviewed_apk(parser, apk, expected_sha):
+    if not expected_sha or not re.fullmatch(r"[a-f0-9]{64}", expected_sha):
+        parser.error("Set the reviewed preprod APK SHA-256 for each tested build")
+    if apk is None:
+        return  # The device reader verifies an already-installed APK before accessing its session.
+    if not apk.is_file():
+        parser.error("APK does not exist: " + str(apk))
+    if hashlib.sha256(apk.read_bytes()).hexdigest() != expected_sha:
+        parser.error("The supplied APK differs from the reviewed preprod artifact")
 
 
 if __name__ == "__main__":

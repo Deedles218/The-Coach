@@ -4,6 +4,7 @@ import io.qameta.allure.Allure;
 import io.qameta.allure.Issue;
 import io.qameta.allure.Issues;
 import lib.CoreTestCase;
+import lib.EmailEnforcementFixture;
 import lib.EmailEnforcementFixture.Stage;
 import lib.EmailTestMailbox;
 import lib.RestoringTestAction.CheckedAction;
@@ -71,10 +72,11 @@ public abstract class EmailReleaseRegression extends CoreTestCase {
     }
 
     @Test @Issue("COA-9781")
-    public void testCoa9781PurchaseLoginStartsMandatoryEmail() {
+    public void testCoa9781PurchaseLoginStartsMandatoryEmail() throws Exception {
         startNewUserOnboarding();
         screen().assertStage(Stage.N);
         screen().assertEmptyEmail();
+        saveUnlinkedReleaseProfile();
         screen().assertMandatoryCannotBeDismissed(Stage.N);
     }
 
@@ -93,6 +95,7 @@ public abstract class EmailReleaseRegression extends CoreTestCase {
             installUpdate();
             reachFirstRequest();
             screen().assertStage(Stage.E1);
+            saveUnlinkedReleaseProfile();
             screen().dismiss(Stage.E1, action);
             for (int visit = 0; visit < 3; visit++) screen().revisitDaily();
             reopen();
@@ -114,6 +117,7 @@ public abstract class EmailReleaseRegression extends CoreTestCase {
             installUpdate();
             reopen();
             screen().assertStage(Stage.E2);
+            saveUnlinkedReleaseProfile();
             reopen();
             screen().assertStage(Stage.E3);
         });
@@ -233,12 +237,19 @@ public abstract class EmailReleaseRegression extends CoreTestCase {
     private Stage prepareMandatory(String testLanguage) throws Exception {
         Stage stage = prepareMandatoryStage();
         screen().assertStage(stage);
+        saveUnlinkedReleaseProfile();
         if (!"en".equals(testLanguage)) {
             switchLanguage(testLanguage);
             screen().reachDailyWithoutDismissingRequest();
             screen().assertStage(stage);
         }
         return stage;
+    }
+
+    private void saveUnlinkedReleaseProfile() throws Exception {
+        if (!accountUserDataEnabled()) return;
+        saveAccountUserData(null, EmailEnforcementFixture.unlinkedFirebaseUidBinding(
+                EmailEnforcementFixture.currentPreprodAccountEvidence()));
     }
 
     private void reachFirstRequest() {

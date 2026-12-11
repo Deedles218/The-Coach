@@ -101,5 +101,10 @@ maven_args=(
     "-Dios.platformVersion=$platform_version"
     "-Dios.udid=$simulator_udid"
 )
+case "$bundle_id" in
+    com.vamapps.preprod.The-Coach|com.vamapps.preprod.The-Coach-for-her)
+        maven_args+=("-Dcoach.qa.userdata.enabled=true")
+        ;;
+esac
 
 exec mvn test "${maven_args[@]}" "$@"

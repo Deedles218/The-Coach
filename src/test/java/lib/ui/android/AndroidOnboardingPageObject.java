@@ -147,13 +147,8 @@ public class AndroidOnboardingPageObject extends OnboardingPageObject {
         completeQuestionnaire();
     }
 
-    @Override
-    public int completeNewUserJourney(OnboardingGoal goal) {
-        completeNewUserJourneyToPaywall(goal);
-        return finishNewUserJourneyToToday();
-    }
-
     /** Continuation belongs to a new-user/setup flow, never to ordinary returning-user login. */
+    @Override
     public int finishNewUserJourneyToToday() {
         return finishNewUserJourneyToToday(Collections.emptyList(), false);
     }

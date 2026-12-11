@@ -1,5 +1,8 @@
 package tests;
 
+import lib.CoreTestCase;
+import lib.DailyPlanTourTestCase;
+import lib.IOSPreprodTestCase;
 import lib.Platform;
 import lib.PreparedMobileProfile;
 import lib.ui.android.AndroidCoachFlowPageObject;
@@ -8,6 +11,8 @@ import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
+import org.openqa.selenium.Capabilities;
+import org.openqa.selenium.ImmutableCapabilities;
 import org.openqa.selenium.TimeoutException;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.remote.RemoteWebDriver;
@@ -24,11 +29,107 @@ public class MobilePlatformCompatibilityUnitTests {
     private final Map<String, String> previous = new HashMap<>();
 
     @Before public void configureFixture() {
-        for (String key : new String[]{"platform", "android.appPackage", "coach.existingProgress.email", "coach.existingProgress.otp"}) {
+        for (String key : new String[]{"platform", "android.appPackage", "coach.existingProgress.email",
+                "coach.existingProgress.otp", "coach.fixture.environment", "coach.qa.userdata.enabled", "ios.bundleId",
+                "coach.ios.testFlightHandoff", "coach.bookmarks.testFlightHandoff"}) {
             previous.put(key, System.getProperty(key));
         }
         System.setProperty("coach.existingProgress.email", "prepared@example.invalid");
         System.setProperty("coach.existingProgress.otp", "fixture-code");
+    }
+
+    private static class AccountScenario extends CoreTestCase {
+        boolean usesSnapshot() { return accountUserDataEnabled(); }
+
+        void observeIosBundle(String bundle) {
+            driver = new RemoteWebDriver() {
+                @Override public Capabilities getCapabilities() {
+                    return new ImmutableCapabilities("appium:bundleId", bundle);
+                }
+            };
+        }
+    }
+
+    private static class PreparedPreprodIOS extends IOSPreprodTestCase {
+        boolean usesSnapshot() { return accountUserDataEnabled(); }
+    }
+
+    private static class RunnerOwnedTour extends DailyPlanTourTestCase {
+        boolean usesSnapshot() { return accountUserDataEnabled(); }
+    }
+
+    @Test public void androidPreprodFixturesEnableSnapshotWithoutAnExtraMavenFlag() {
+        System.setProperty("platform", "android");
+        System.clearProperty("coach.qa.userdata.enabled");
+        AccountScenario test = new AccountScenario();
+        System.setProperty("coach.fixture.environment", "prod");
+        Assert.assertFalse(test.usesSnapshot());
+        System.setProperty("coach.fixture.environment", "preprod");
+        Assert.assertTrue(test.usesSnapshot());
+        System.setProperty("coach.qa.userdata.enabled", "false");
+        Assert.assertFalse(test.usesSnapshot());
+    }
+
+    @Test public void installedIosPreprodUsesSnapshotAndTourLeavesItToTheRunner() {
+        System.setProperty("platform", "ios");
+        System.clearProperty("coach.qa.userdata.enabled");
+        System.setProperty("coach.fixture.environment", "preprod");
+        Assert.assertTrue(new PreparedPreprodIOS().usesSnapshot());
+        Assert.assertFalse(new RunnerOwnedTour().usesSnapshot());
+    }
+
+    @Test public void directIosRunEnablesSnapshotsForBothKnownPreprodBundles() {
+        System.setProperty("platform", "ios");
+        System.clearProperty("coach.fixture.environment");
+        System.clearProperty("coach.qa.userdata.enabled");
+        for (String suffix : Arrays.asList("", "-for-her")) {
+            AccountScenario test = new AccountScenario();
+            String preprod = "com.vamapps.preprod.The-Coach" + suffix;
+            String production = "com.vamapps.The-Coach" + suffix;
+            System.setProperty("ios.bundleId", preprod);
+            Assert.assertTrue(test.usesSnapshot());
+            test.observeIosBundle(preprod);
+            Assert.assertTrue(test.usesSnapshot());
+            test.observeIosBundle(production);
+            Assert.assertFalse(test.usesSnapshot());
+            System.setProperty("ios.bundleId", production);
+            Assert.assertFalse(test.usesSnapshot());
+        }
+    }
+
+    @Test public void directSnapshotDefaultsRespectExplicitFlagsAndAndroidEnvironment() {
+        System.setProperty("platform", "ios");
+        System.setProperty("ios.bundleId", "com.vamapps.preprod.The-Coach");
+        System.clearProperty("coach.fixture.environment");
+        System.setProperty("coach.qa.userdata.enabled", "false");
+        Assert.assertFalse(new AccountScenario().usesSnapshot());
+        System.clearProperty("coach.qa.userdata.enabled");
+        System.setProperty("coach.fixture.environment", "prod");
+        Assert.assertFalse(new AccountScenario().usesSnapshot());
+        System.setProperty("platform", "android");
+        System.clearProperty("coach.fixture.environment");
+        String reviewedApk = System.getenv("COACH_ANDROID_EVIDENCE_APK_SHA256");
+        Assert.assertEquals(reviewedApk != null && !reviewedApk.isEmpty(),
+                new AccountScenario().usesSnapshot());
+    }
+
+    @Test public void testFlightHandoffUsesTheExplicitCoachBundleForPreprodSnapshots() {
+        System.setProperty("platform", "ios");
+        System.clearProperty("coach.fixture.environment");
+        System.clearProperty("coach.qa.userdata.enabled");
+        System.clearProperty("coach.ios.testFlightHandoff");
+        System.clearProperty("coach.bookmarks.testFlightHandoff");
+        System.setProperty("ios.bundleId", "com.vamapps.preprod.The-Coach-for-her");
+        AccountScenario test = new AccountScenario();
+        test.observeIosBundle("com.apple.TestFlight");
+        Assert.assertFalse(test.usesSnapshot());
+        System.setProperty("coach.ios.testFlightHandoff", "target/testflight-fixture");
+        Assert.assertTrue(test.usesSnapshot());
+        test.observeIosBundle("com.vamapps.The-Coach-for-her");
+        Assert.assertFalse(test.usesSnapshot());
+        test.observeIosBundle("com.apple.TestFlight");
+        System.setProperty("ios.bundleId", "com.vamapps.The-Coach-for-her");
+        Assert.assertFalse(test.usesSnapshot());
     }
 
     @After public void restoreConfiguration() {

@@ -59,7 +59,8 @@ def installed_build(serial, package="com.vamapps.thecoach"):
 
 def session(serial, allow_anonymous=False, package="com.vamapps.thecoach"):
     if os.environ.get("COACH_ANDROID_EVIDENCE_PACKAGE"):
-        return debug_session(serial, allow_anonymous)
+        return debug_session(serial, allow_anonymous,
+                             additional_sha=os.environ.get("COACH_ANDROID_EVIDENCE_UPDATED_APK_SHA256", ""))
     if package not in ("com.vamapps.thecoach", "com.vamapps.thecoach.forher"):
         raise EvidenceError("Unsupported Android release package")
     base = "/data/data/" + package + "/shared_prefs/"
@@ -92,14 +93,15 @@ def session(serial, allow_anonymous=False, package="com.vamapps.thecoach"):
     return uid, token
 
 
-def debug_session(serial, allow_anonymous=False):
+def debug_session(serial, allow_anonymous=False, *, additional_sha=""):
     # Explicit APK/package binding keeps USB evidence on the requested debug build.
     # The legacy root-emulator reader above remains the default.
     package = os.environ.get("COACH_ANDROID_EVIDENCE_PACKAGE")
     expected_sha = os.environ.get("COACH_ANDROID_EVIDENCE_APK_SHA256", "")
     if package not in ("com.vamapps.thecoach", "com.vamapps.thecoach.forher"):
         raise EvidenceError("Unsupported debug evidence package")
-    if not re.fullmatch(r"[a-f0-9]{64}", expected_sha):
+    approved_shas = (expected_sha, additional_sha) if additional_sha else (expected_sha,)
+    if not all(re.fullmatch(r"[a-f0-9]{64}", sha) for sha in approved_shas):
         raise EvidenceError("Bind the reviewed debug APK SHA-256")
     from read_android_email_enforcement import installed_build, session as debug_sdk_session
     installed_build(serial, package)
@@ -107,7 +109,7 @@ def debug_session(serial, allow_anonymous=False):
     if len(paths) != 1 or not paths[0].startswith("package:/data/app/"):
         raise EvidenceError("Expected one installed debug APK")
     actual_sha = adb(serial, "shell", "sha256sum", paths[0][8:]).decode().split()[0]
-    if actual_sha != expected_sha:
+    if actual_sha not in approved_shas:
         raise EvidenceError("Installed debug APK differs from the reviewed artifact")
     uid, token = debug_sdk_session(serial, package, os.environ.get("COACH_EXPECTED_PROGRAM_UID"))
     payload = token.split(".")[1]

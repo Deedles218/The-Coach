@@ -1,12 +1,37 @@
 package tests;
 
 import lib.EmailEnforcementFixture;
+import org.junit.Assert;
 import org.junit.Test;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
 public class EmailEnforcementFixtureUnitTests {
+    private static final String UID_FINGERPRINT = String.join("", Collections.nCopies(64, "a"));
+
+    @Test public void bindsTheSameUnlinkedFirebaseIdentityOnBothPlatforms() {
+        Map<String, Object> state = new HashMap<>();
+        state.put("emailPresent", false);
+        state.put("emailVerified", false);
+        state.put("identity", UID_FINGERPRINT);
+        Assert.assertEquals("sha256:" + UID_FINGERPRINT, EmailEnforcementFixture.unlinkedFirebaseUidBinding(state));
+        Map<String, String> android = new HashMap<>();
+        android.put("firebase", UID_FINGERPRINT);
+        android.put("backend", "independent-backend-identity");
+        state.put("identity", android);
+        Assert.assertEquals("sha256:" + UID_FINGERPRINT, EmailEnforcementFixture.unlinkedFirebaseUidBinding(state));
+    }
+
+    @Test(expected = AssertionError.class) public void aLinkedProfileCannotBeTheAnonymousSnapshot() {
+        Map<String, Object> state = new HashMap<>();
+        state.put("emailPresent", true);
+        state.put("emailVerified", true);
+        state.put("identity", UID_FINGERPRINT);
+        EmailEnforcementFixture.unlinkedFirebaseUidBinding(state);
+    }
+
     private Map<String, Object> build(String number) {
         Map<String, Object> state = new HashMap<>();
         state.put("bundleId", "com.vamapps.preprod.The-Coach");

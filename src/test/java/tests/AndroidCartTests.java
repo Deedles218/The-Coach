@@ -95,14 +95,20 @@ public class AndroidCartTests extends CoreTestCase {
                 .setNoReset(true).setFullReset(false).setAutoGrantPermissions(false).setSystemPort(systemPort);
         AndroidDriver other = new AndroidDriver(new URL(required("coach.cart.second.appiumUrl")), options);
         CoachFlowPageObject otherCoach = CoachFlowPageObjectFactory.get(other);
-        withSecondDeviceSession(otherCoach::waitForStartScreen, () ->
+        withSecondDeviceSession(() -> {
+            otherCoach.waitForStartScreen();
+            includeAdditionalAccountSession(other);
+        }, () ->
             withFixtureItem(() -> {
                 cart.assertShopBadge(true);
                 otherCoach.loginWithEmailAndOtp(account.getEmail(), account.getOtp());
                 verifySecondDeviceIdentity((AndroidCoachFlowPageObject) otherCoach, account.getEmail());
                 otherCoach.openShop();
                 new AndroidCartPageObject(other).assertShopBadge(true);
-            }), otherCoach::ensureLoggedOutOnStartScreen, other::quit);
+            }), () -> {
+                restoreAccountUserData();
+                otherCoach.ensureLoggedOutOnStartScreen();
+            }, other::quit);
     }
 
     static void verifySecondDeviceIdentity(AndroidCoachFlowPageObject coach, String email) throws Exception {

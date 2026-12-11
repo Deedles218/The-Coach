@@ -27,12 +27,14 @@ public final class ProgramSelectionApi {
 
     public static void assertFreshOnboardingProfile() throws Exception {
         runCheck("new-onboarding-profile");
+        checkpointPreparedProfile();
     }
 
     public static void assertFreshSecondaryDraft(String mainId) throws Exception {
         Assert.assertTrue("Set coach.programSelection.mainId for the prepared draft", mainId != null
                 && mainId.matches("[a-z0-9_]{1,80}"));
         runCheck("secondary-onboarding-profile", "--program", mainId);
+        checkpointPreparedProfile();
     }
 
     /** Call before any UI action that can save a draft, activate or complete content. */
@@ -49,6 +51,16 @@ public final class ProgramSelectionApi {
             Assert.assertNotNull("Bind Android to the iOS backend identity", System.getenv("COACH_PROGRAM_SELECTION_BACKEND_HASH"));
         }
         read(); // The session reader verifies the device and API identities against the binding.
+        checkpointPreparedProfile();
+    }
+
+    private static void checkpointPreparedProfile() {
+        Platform platform = Platform.getInstance();
+        if (platform.isAndroid() && Boolean.getBoolean("coach.programSelection.allowProduction")) return;
+        if (platform.isIOS() && !Arrays.asList("com.vamapps.preprod.The-Coach",
+                "com.vamapps.preprod.The-Coach-for-her").contains(platform.getIOSBundleId())) return;
+        CoreTestCase.checkpointPreparedAccount(System.getenv("COACH_PROGRAM_SELECTION_EMAIL"),
+                System.getenv(platform.isIOS() ? "COACH_PROGRAM_SELECTION_UID" : "COACH_PROGRAM_SELECTION_ANDROID_UID"));
     }
 
     public static ProgramSelectionState read() throws Exception {
@@ -57,8 +69,9 @@ public final class ProgramSelectionApi {
 
     public static ProgramSelectionState activateFirstProgram(String id) throws Exception {
         Assert.assertTrue("Invalid program_id", id != null && id.matches("[a-z0-9_]{1,80}"));
-        assertDedicatedProfile("COA-9797");
-        return new ProgramSelectionState((Map<String, Object>) runCheck("first-activation", "--program", id).get("after"));
+        Map<String, Object> evidence = runCheck("first-activation", "--program", id);
+        Assert.assertEquals("First activation must restore the dedicated QA account", Boolean.TRUE, evidence.get("restored"));
+        return new ProgramSelectionState((Map<String, Object>) evidence.get("after"));
     }
 
     public static Map<String, Object> recommendation() throws Exception {

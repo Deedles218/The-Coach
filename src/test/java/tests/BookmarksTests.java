@@ -69,10 +69,15 @@ public class BookmarksTests extends CoreTestCase {
             bookmarks.closeOpenedContentIfPresent();
             if (bookmarks.isScreenVisible()) bookmarks.backFromBookmarks();
             coach.assertAuthorizedDashboardIsDisplayed();
+            snapshotCurrentBookmarksAccount();
             coach.openToday();
             return;
         }
         login(TestData.bookmarksAccount(fixture));
+    }
+
+    protected final void snapshotCurrentBookmarksAccount() {
+        saveAccountUserData(System.getenv("COACH_SNAPSHOT_EMAIL"), System.getenv("COACH_EXPECTED_ACCOUNT_UID"));
     }
 
     protected void login(TestData.TestAccount account) {
@@ -89,6 +94,7 @@ public class BookmarksTests extends CoreTestCase {
         if (bookmarks.isScreenVisible()) bookmarks.backFromBookmarks();
         coach.openToday();
         coach.openProfile();
+        restoreAccountUserData();
         coach.logOut();
         login(TestData.bookmarksAccount(fixture));
     }

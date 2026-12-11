@@ -17,6 +17,9 @@ public class AndroidModulesSetupTests extends AndroidTestCase {
         String expected = System.getenv("COACH_COA9044_UID");
         Assert.assertNotNull("Approved module account UID is required", expected);
         Assert.assertEquals("Wrong account; questionnaire preserved", expected, AndroidModuleEvidence.currentUid());
+        if (accountUserDataEnabled()) {
+            saveAccountUserData(TestData.testModelAccount("COA-9044").getEmail(), expected);
+        }
         OnboardingPageObject onboarding = OnboardingPageObjectFactory.get(driver);
         onboarding.selectGoal(OnboardingGoal.BEAT_PREMATURE_EJACULATION);
         onboarding.completeQuestionnaire();
