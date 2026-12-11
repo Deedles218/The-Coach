@@ -1,9 +1,13 @@
 package tests;
 
+import io.qameta.allure.Allure;
+import io.qameta.allure.AllureLifecycle;
 import lib.CoreTestCase;
+import lib.SessionStateRecoveryException;
 import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.Description;
+import org.junit.runners.model.Statement;
 import org.openqa.selenium.OutputType;
 import org.openqa.selenium.TakesScreenshot;
 import org.openqa.selenium.remote.RemoteWebDriver;
@@ -12,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class FailureArtifactPreservationUnitTests {
     private static class Screen extends RemoteWebDriver implements TakesScreenshot {
@@ -73,5 +78,58 @@ public class FailureArtifactPreservationUnitTests {
         Assert.assertTrue(Files.exists(Paths.get("target/screenshots", name + ".png")));
         Assert.assertTrue(Files.exists(Paths.get("target/screenshots", name + "-capture-2.png")));
         Assert.assertTrue(new String(Files.readAllBytes(Paths.get("target/appium-logs", name + ".log")), StandardCharsets.UTF_8).contains("primary failure"));
+    }
+
+    @Test public void singleCaptureDoesNotDuplicateFailureContextAttachment() throws Exception {
+        String name = "single-context-" + UUID.randomUUID();
+        Harness harness = new Harness();
+        String caseUuid = Allure.getLifecycle().getCurrentTestCase().orElse(null);
+        Assert.assertNotNull(caseUuid);
+        AtomicInteger beforeCount = new AtomicInteger();
+        Allure.getLifecycle().updateTestCase(caseUuid, r -> beforeCount.set(countFailureContexts(r.getAttachments(), r.getSteps())));
+        harness.capture(name, "single failure");
+        AtomicInteger afterCount = new AtomicInteger();
+        Allure.getLifecycle().updateTestCase(caseUuid, r -> afterCount.set(countFailureContexts(r.getAttachments(), r.getSteps())));
+        Assert.assertEquals(1, afterCount.get() - beforeCount.get());
+    }
+
+    @Test public void cleanupFailureKeepsItsCategoryOnTheTestResult() throws Throwable {
+        AllureLifecycle lifecycle = Allure.getLifecycle();
+        String caseUuid = lifecycle.getCurrentTestCase().orElseThrow(AssertionError::new);
+        SessionStateRecoveryException recoveryFailure =
+                new SessionStateRecoveryException("Could not restore test account", null);
+        CoreTestCase harness = new Harness() {
+            @Override protected void cleanupSessionForNextTest() { throw recoveryFailure; }
+        };
+        Description description = Description.createTestDescription("tests.OfflineAllureRecovery", "failedCleanup");
+        Statement successfulScenario = new Statement() {
+            @Override public void evaluate() { }
+        };
+        try {
+            harness.sessionLifecycle.apply(successfulScenario, description).evaluate();
+            Assert.fail("The cleanup failure must still fail the test");
+        } catch (SessionStateRecoveryException failure) {
+            Assert.assertSame(recoveryFailure, failure);
+        }
+        lifecycle.updateTestCase(caseUuid, result -> Assert.assertTrue(result.getLabels().stream().anyMatch(
+                label -> "failureType".equals(label.getName()) && "environment".equals(label.getValue()))));
+    }
+
+    private static int countFailureContexts(
+            java.util.List<io.qameta.allure.model.Attachment> atts,
+            java.util.List<io.qameta.allure.model.StepResult> steps
+    ) {
+        int count = 0;
+        if (atts != null) {
+            for (io.qameta.allure.model.Attachment a : atts) {
+                if ("Failure context".equals(a.getName())) count++;
+            }
+        }
+        if (steps != null) {
+            for (io.qameta.allure.model.StepResult s : steps) {
+                count += countFailureContexts(s.getAttachments(), s.getSteps());
+            }
+        }
+        return count;
     }
 }

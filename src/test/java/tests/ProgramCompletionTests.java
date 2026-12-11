@@ -53,6 +53,7 @@ public class ProgramCompletionTests extends IOSPreprodTestCase {
         Files.createDirectories(output);
         String id = (String) program.get("id");
         Assert.assertTrue("Invalid inventory program ID", id != null && id.matches("[a-z0-9_]{1,80}"));
+        AllureReportSupport.addParameters("programId", id);
         folder = Files.createTempDirectory(output, id + "-");
         super.setUp();
         closeAndReopenCoachApplication();

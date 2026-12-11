@@ -43,6 +43,12 @@ public class LocalizationTests extends CoreTestCase {
 
     @Before @Override public void setUp() throws Exception {
         requireMobilePlatform();
+        AllureReportSupport.addParameters(
+                "platform", Platform.getInstance().getPlatformVar(),
+                "variant", variant,
+                "locale", language,
+                "scenario", scenario
+        );
         fixture = LocalizationFixture.load(language, scenario);
         if (!"welcome".equals(scenario)) TestData.existingProgressAccount();
         if ("switch".equals(scenario)) {

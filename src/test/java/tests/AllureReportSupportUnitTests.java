@@ -1,6 +1,12 @@
 package tests;
 
 import io.qameta.allure.junit4.DisplayName;
+import io.qameta.allure.model.Attachment;
+import io.qameta.allure.model.Label;
+import io.qameta.allure.model.Link;
+import io.qameta.allure.model.StatusDetails;
+import io.qameta.allure.model.StepResult;
+import io.qameta.allure.model.TestResult;
 import lib.AllureReportSupport;
 import org.junit.Assert;
 import org.junit.Test;
@@ -10,6 +16,8 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Collections;
 
 public class AllureReportSupportUnitTests {
     @Test
@@ -78,6 +86,68 @@ public class AllureReportSupportUnitTests {
             Files.deleteIfExists(categories);
             Files.deleteIfExists(directory);
         }
+    }
+
+    @Test
+    public void compactFailureMessageStripsSeleniumCapabilitiesBoilerplate() {
+        String raw = "Expected condition failed: Profile screen did not open\n"
+                + " (tried for 10 second(s) with 250 milliseconds interval)\n"
+                + "Build info: version: '4.13.0', revision: 'ba948ece5b*'\n"
+                + "System info: os.name: 'Mac OS X'\n"
+                + "Driver info: io.appium.java_client.android.AndroidDriver\n"
+                + "Capabilities {appium:udid: RF8RC1A0REN}\n"
+                + "Session ID: b6adbc68-17d5-4c48-bc70-6c0d314c8803";
+
+        String compacted = AllureReportSupport.compactFailureMessage(raw);
+
+        Assert.assertTrue(compacted.contains("Profile screen did not open"));
+        Assert.assertFalse(compacted.contains("Build info:"));
+        Assert.assertFalse(compacted.contains("Capabilities"));
+        Assert.assertFalse(compacted.contains("Session ID:"));
+    }
+
+    @Test
+    public void normalizeTestResultUnwrapsStartTestStepsAndNormalizesEpicsAndLinks() {
+        StepResult inner = new StepResult().setName("Open login flow");
+        StepResult redundantWrapper = new StepResult()
+                .setName("Start test test01Login")
+                .setAttachments(new java.util.ArrayList<>(Collections.singletonList(
+                        new Attachment().setName("Wrapper note"))))
+                .setSteps(new java.util.ArrayList<>(Collections.singletonList(inner)));
+        StepResult scenario = new StepResult()
+                .setName("Scenario: COA-7954 Login")
+                .setAttachments(new java.util.ArrayList<>())
+                .setSteps(new java.util.ArrayList<>(Collections.singletonList(redundantWrapper)));
+
+        TestResult result = new TestResult()
+                .setName("COA-7954 Login")
+                .setStatusDetails(new StatusDetails()
+                        .setMessage("TimeoutException: wait failed\nBuild info: version: '4.13.0'")
+                        .setTrace("org.openqa.selenium.TimeoutException: full trace"))
+                .setLabels(new java.util.ArrayList<>(Arrays.asList(
+                        new Label().setName("epic").setValue("Daily Plan"),
+                        new Label().setName("epic").setValue("The Coach Daily Plan")
+                )))
+                .setLinks(new java.util.ArrayList<>(Collections.singletonList(
+                        new Link().setName("COA-9633").setType("issue")
+                )))
+                .setSteps(new java.util.ArrayList<>(Collections.singletonList(scenario)));
+
+        AllureReportSupport.normalizeTestResult(result);
+
+        Assert.assertEquals("TimeoutException: wait failed", result.getStatusDetails().getMessage());
+        Assert.assertEquals("org.openqa.selenium.TimeoutException: full trace", result.getStatusDetails().getTrace());
+        Assert.assertEquals(1, scenario.getSteps().size());
+        Assert.assertEquals("Open login flow", scenario.getSteps().get(0).getName());
+        Assert.assertEquals(1, scenario.getAttachments().size());
+
+        long epicCount = result.getLabels().stream().filter(l -> "epic".equals(l.getName())).count();
+        Assert.assertEquals(1, epicCount);
+        Assert.assertEquals("The Coach Daily Plan", result.getLabels().get(0).getValue());
+
+        Assert.assertEquals(2, result.getLinks().size());
+        Assert.assertEquals("https://the-coach.atlassian.net/browse/COA-9633", result.getLinks().get(0).getUrl());
+        Assert.assertEquals("https://the-coach.atlassian.net/browse/COA-7954", result.getLinks().get(1).getUrl());
     }
 
     private static class NamedScenario {
