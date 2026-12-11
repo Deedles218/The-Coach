@@ -32,6 +32,11 @@ Use `tests.IOSProgramCalendarScenarios` with `COACH_PROGRAM_SELECTION_CASE=COA-9
 
 For a postponed practice, pass `coach.calendar.actionId` to `recordPostponedPracticeBeforeCalendarDay`. After the real date change run `verifyPostponedPracticeAfterCalendarDay`. Use `postponeCatchUpAgain` to check the second move through the native UI. For completion, pair `recordCompletedProgramBeforeCalendarDay` with `verifyCompletedProgramAfterCalendarDay`. For Keep It Hard with multiple programs, supply the approved continuation policy via `coach.calendar.keepHardContinuation`.
 
+These preprod suites use COA-9950 by default. The calendar snapshot is
+captured after the first verified observation, preserving the prepared
+state for the real date change. The repeat postponement is restored after
+its UI assertions.
+
 ## Recorded device results
 
 | Run | Result |

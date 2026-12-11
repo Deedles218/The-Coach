@@ -68,10 +68,11 @@ public final class AndroidPermissionPageObject extends MainPageObject {
         waitForElementNotVisible(message, "Android notification permission dialog did not close", 10);
     }
 
-    public void finishOnboardingToToday() {
+    public void finishOnboardingToToday(Runnable afterAccountCreation) {
         waitForFirstElementPresent(new String[]{"id:"+P+"btnSignInAnonymous","id:"+P+"nav_graph_daily","id:"+P+"btnClose","id:"+P+"btnGotIt","id:"+P+"ivClose"},"App did not resume after the Android permission dialog",20);
         AndroidOnboardingPageObject onboarding=new AndroidOnboardingPageObject(driver);
         if(isElementVisible("id:"+P+"btnSignInAnonymous")) onboarding.completeNewUserJourneyToPaywall(Platform.getInstance().getOnboardingGoal());
+        afterAccountCreation.run();
         onboarding.finishNewUserJourneyToToday();
         new AndroidDailyPlanPageObject(driver).openTodayTab();
     }

@@ -38,6 +38,7 @@ public final class TestModelFixtureSupport {
 
     public void verifyExistingAccount() throws Exception {
         command("verify-existing-account");
+        CoreTestCase.checkpointAuthenticatedAccount(driver, TestData.testModelAccount(caseKey).getEmail());
         try (InputStream data = Files.newInputStream(evidence.resolve("account.json"))) {
             Allure.addAttachment("Verified existing account identity", "application/json", data, "json");
         }

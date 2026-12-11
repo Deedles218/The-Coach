@@ -48,7 +48,7 @@ public class OnboardingGoalProgramTests extends CoreTestCase {
         Assert.assertNotNull("Onboarding page object is unavailable for current platform", onboarding);
         Assert.assertNotNull("Daily Plan page object is unavailable for current platform", dailyPlan);
 
-        int paywallsClosed = onboarding.completeNewUserJourney(goal);
+        int paywallsClosed = onboarding.completeNewUserJourney(goal, this::saveNewOnboardingAccountUserData);
         dailyPlan.assertTodayTabIsSelected();
         dailyPlan.assertActiveProgramMatches(goal.getExpectedProgram());
         Assert.assertTrue(

@@ -10,6 +10,10 @@ import java.util.Arrays;
 
 /** Physical preprod runs attach to the installed app and preserve the test profile. */
 public abstract class IOSPreprodTestCase extends CoreTestCase {
+    @Override protected boolean accountUserDataEnabledByDefault() {
+        return true;
+    }
+
     @Override protected RemoteWebDriver createDriver() throws Exception {
         Platform platform = Platform.getInstance();
         requireIOSPlatform();

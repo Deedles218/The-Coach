@@ -12,7 +12,10 @@ public class AndroidPurchaseTests extends AndroidTestCase {
         Assert.assertTrue("Explicit test-store transactions must be enabled",Platform.getInstance().isTestPurchaseAllowed());
         Assert.assertTrue("Use a fresh isolated installation for purchase tests",Platform.getInstance().isFreshAndroidInstallConfigured());
         new AndroidOnboardingPageObject(driver).completeNewUserJourneyToPaywall(OnboardingGoal.BEAT_PREMATURE_EJACULATION);
-        AndroidSubscriptionPageObject page=new AndroidSubscriptionPageObject(driver);page.assertPaywallIsDisplayed();return page;
+        AndroidSubscriptionPageObject page = new AndroidSubscriptionPageObject(driver);
+        page.assertPaywallIsDisplayed();
+        saveFreshAndroidAccountUserData();
+        return page;
     }
     @Test @Issue("COA-755") public void testTrialActivatesSelectedSubscription() throws Exception {
         AndroidSubscriptionPageObject page=paywall();page.selectPlan(SubscriptionPageObject.PlanPosition.TOP);

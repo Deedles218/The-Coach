@@ -11,6 +11,9 @@ import shutil
 import subprocess
 import sys
 from urllib.parse import urlsplit
+from qa_userdata_snapshot import preserve
+from read_android_module_content import adb
+from read_ios_email_enforcement import simulator
 
 ROOT = Path(__file__).resolve().parents[1]
 METHODS = {
@@ -46,6 +49,7 @@ def command(args, env):
             raise ValueError('combined-guard is a separate COA-9917 smoke subset')
         method = 'disabledOrIneligibleProfileHasNoOverlay'
     cmd = ['mvn', '-q', 'test', '-Dtest=tests.DailyPlanTourTests#' + method,
+           '-Dcoach.qa.userdata.enabled=false',
            '-Dplatform=' + args.platform, '-Dcoach.tour.case=' + args.case,
            '-Dcoach.mobileCases.fixture=' + str(args.fixture.resolve()),
            '-Dcoach.tour.entry=' + args.entry, '-Dcoach.tour.action=' + args.action,
@@ -71,6 +75,21 @@ def command(args, env):
     return cmd
 
 
+def reopen_restored_app(args):
+    if args.platform == 'android':
+        adb(args.device, 'shell', 'am', 'force-stop', args.app)
+        output = adb(args.device, 'shell', 'am', 'start', '-W', '-n', args.app + '/.MainActivity')
+        if b'Status: ok' not in output.splitlines():
+            raise RuntimeError('Android app did not reopen after QA userdata restoration')
+        return
+    if simulator(args.device):
+        command = ['xcrun', 'simctl', 'launch', '--terminate-running-process', args.device, args.app]
+    else:
+        command = ['xcrun', 'devicectl', 'device', 'process', 'launch', '--terminate-existing',
+                   '--device', args.device, args.app]
+    subprocess.run(command, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=35)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--case', choices=METHODS, required=True)
@@ -86,6 +105,7 @@ def main():
     p.add_argument('--entry', choices=('name', 'arrow', 'body', 'button'), default='button')
     p.add_argument('--reopen', action='store_true', help='Reopen an independently prepared eligible profile before measuring; no eligibility reset')
     p.add_argument('--ios-first-visit', action='store_true', help='Use the source run iOS first-visit root launch argument; hint flags remain mutable')
+    p.add_argument('--qa-userdata', action='store_true', help=argparse.SUPPRESS)
     p.add_argument('--action', choices=('body', 'button'), default='button')
     p.add_argument('--final', choices=('start', 'close'), default='start')
     p.add_argument('--check', choices=('case', 'tracked-open', 'combined-guard'), default='case')
@@ -109,7 +129,7 @@ def main():
             'ios': ('com.vamapps.preprod.The-Coach', 'com.vamapps.preprod.The-Coach-for-her')}
     if args.app not in apps[args.platform]:
         p.error('Select a supported preprod installation')
-    locks = []
+    locks = {}
     lock_root = Path.home() / '.codex/qa-state/the-coach/run-locks'
     lock_root.mkdir(parents=True, exist_ok=True)
     resources = ['device:' + args.device, 'account:' + uid, 'appium:' + str(url.port), 'maven:' + str(ROOT),
@@ -117,7 +137,7 @@ def main():
     try:
         for resource in resources:
             handle = (lock_root / (hashlib.sha256(resource.encode()).hexdigest() + '.lock')).open('a')
-            locks.append(handle)
+            locks[resource] = handle
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         p.error('Selected device, QA account or Appium port is leased by another run')
@@ -137,14 +157,28 @@ def main():
                 'device': args.device, 'app': args.app, 'case': args.case, 'check': args.check,
                 'fixture_sha256': hashlib.sha256(args.fixture.read_bytes()).hexdigest(),
                 'entry': args.entry, 'action': args.action, 'final': args.final, 'command': cmd,
-                'ios_first_visit': args.ios_first_visit,
+                'ios_first_visit': args.ios_first_visit, 'qa_userdata': True,
                 'ports': {'appium': url.port, 'driver': args.driver_port, 'mjpeg': args.mjpeg_port}}
     (output / 'run.json').write_text(json.dumps(metadata, indent=2))
     started = datetime.datetime.now().timestamp()
     try:
-        with (output / 'maven.log').open('w') as log:
-            result = subprocess.run(cmd, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
-        metadata['exit_code'] = result.returncode
+        email = env.get('COACH_TOUR_EMAIL', '').strip().casefold()
+        try:
+            with (output / 'maven.log').open('w') as log:
+                with preserve(args, email, uid, existing_lease=locks['account:' + uid]):
+                    try:
+                        result = subprocess.run(cmd, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+                        metadata['maven_exit_code'] = result.returncode
+                    except (OSError, subprocess.SubprocessError) as error:
+                        metadata['maven_run_failure'] = type(error).__name__
+                metadata['qa_userdata_restored'] = True
+                exit_code = metadata.get('maven_exit_code', 1)
+        except Exception as error:
+            # Preserve Maven's result even if save/restore fails. Exception
+            # messages from device or HTTP parsers can contain credentials.
+            metadata['snapshot_run_failure'] = type(error).__name__
+            print('QA userdata run failed; see ' + str(output), file=sys.stderr)
+            exit_code = metadata.get('maven_exit_code') or 1
         try:
             from read_daily_plan_tour import config, ios_tour_flags
             metadata['ending_config'] = config(args.device, args.app, args.platform)
@@ -155,6 +189,15 @@ def main():
                 metadata['ending_local_tour_flags'] = ios_tour_flags(args.device, args.app)
             except Exception:
                 metadata['ending_local_tour_flags_unavailable'] = True
+        if metadata.get('qa_userdata_restored'):
+            try:
+                reopen_restored_app(args)
+                metadata['post_restore_reopened'] = True
+            except Exception as error:
+                metadata['post_restore_reopen_failure'] = type(error).__name__
+                print('QA app reopen failed; see ' + str(output), file=sys.stderr)
+                exit_code = exit_code or 1
+        metadata['exit_code'] = exit_code
         for name in ('surefire-reports', 'allure-results', 'screenshots', 'page-source', 'appium-logs'):
             for source in (ROOT / 'target' / name).glob('*'):
                 if source.is_file() and source.stat().st_mtime >= started:
@@ -162,10 +205,10 @@ def main():
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(source, destination)
         (output / 'run.json').write_text(json.dumps(metadata, indent=2))
-        print(('PASS' if result.returncode == 0 else 'FAILED') + ': ' + args.case + '; evidence: ' + str(output))
-        return result.returncode
+        print(('PASS' if exit_code == 0 else 'FAILED') + ': ' + args.case + '; evidence: ' + str(output))
+        return exit_code
     finally:
-        for handle in locks:
+        for handle in locks.values():
             handle.close()
 
 

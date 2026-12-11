@@ -15,7 +15,11 @@ Audio quality, an incoming phone call, analytics events, switching between two l
 
 COA-9549 requires a clean new-user start and one unfinished Daily Plan item. The test chooses the configured onboarding goal; by default it opens the first `Lesson 1` card, or uses `-Dcoach.program.itemTitle` to select a known accessible item. Set `-Dcoach.program.target` to a different program available in the selector. The main iOS test can attach to a freshly installed TestFlight Preprod build with `-Dcoach.program.freshStartPrepared=true`; for an already-onboarded 0-progress Today profile, use `-Dcoach.program.preparedToday=true`. An automated reinstall on iOS requires a signed local app artifact supplied as `-Dios.app`; a TestFlight-only installation cannot be reinstalled by Appium from its bundle ID. Run the two tests independently against fresh installations. The iOS flow sends the lesson rating to complete the item; closing the rating leaves it incomplete.
 
+When running COA-9549 on preprod against a prepared Today profile, set `COACH_SNAPSHOT_EMAIL` or `COACH_EXPECTED_ACCOUNT_UID` so COA-9950 can save the verified profile before the first lesson changes its progress.
+
 COA-9551 requires dedicated premium test-account credentials in `COACH_COA9551_EMAIL` and `COACH_COA9551_OTP`, or a device already logged into a paid test profile with `-Dcoach.video.useCurrentAccount=true`. The latter mode preserves that login during teardown. Supply `-Dcoach.video.lessonTitle` and, for the two-lesson test, `-Dcoach.video.secondLessonTitle`. Both titles must identify visible Daily Plan items containing a video. The 95% test needs a lesson of at least three minutes. Use a fixture whose lessons can be replayed; tests normalize their own speed/position when possible. Never put credentials in commands or source control.
+
+For COA-9551 on preprod with `-Dcoach.video.useCurrentAccount=true`, bind the signed-in profile with `COACH_SNAPSHOT_EMAIL` or `COACH_EXPECTED_ACCOUNT_UID`. The COA-9950 snapshot is saved before opening the program or lesson and restored during teardown. See [preprod test account settings](test-accounts.md#восстановление-данных-qa-профиля-на-препроде).
 
 ## Targeted runs
 

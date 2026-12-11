@@ -16,6 +16,7 @@ import lib.ui.factories.DailyPlanPageObjectFactory;
 import org.junit.Assert;
 import org.junit.Test;
 
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,12 +24,23 @@ import java.util.Map;
 @Feature("October reviewed mobile UI cases")
 public class KegelOctoberCasesTests extends CoreTestCase {
     private KegelCasePageObject preparedUi;
+
+    @Override
+    protected boolean accountUserDataEnabledByDefault() {
+        return super.accountUserDataEnabledByDefault()
+                || preparedUi != null && "preprod".equalsIgnoreCase(preparedUi.required("environment"));
+    }
+
+    protected final KegelCasePageObject prepareKegelUi() throws IOException {
+        preparedUi = new KegelCasePageObject(driver);
+        return preparedUi;
+    }
+
     @Test
     @Issue("COA-8096")
     @DisplayName("COA-8096 Guide close returns to the same regular Kegel workout")
     public void testCoa8096GuideReturnsToSameWorkout() throws Exception {
-        KegelCasePageObject ui = new KegelCasePageObject(driver);
-        preparedUi = ui;
+        KegelCasePageObject ui = prepareKegelUi();
         ui.requireKeys("regular.card", "regular.screen", "workout.identity", "player.phase", "guide.open", "guide.screen", "guide.close");
         DailyPlanPageObject daily = openRegularPlayer(ui, "COA-8096");
         String workout = ui.text("workout.identity");
@@ -53,8 +65,7 @@ public class KegelOctoberCasesTests extends CoreTestCase {
     @Issue("COA-8094")
     @DisplayName("COA-8094 Information describes the current regular Kegel exercise")
     public void testCoa8094InfoDescribesCurrentExercise() throws Exception {
-        KegelCasePageObject ui = new KegelCasePageObject(driver);
-        preparedUi = ui;
+        KegelCasePageObject ui = prepareKegelUi();
         ui.requireKeys("regular.card", "regular.screen", "workout.identity", "player.phase", "info.open", "info.screen", "info.title", "info.content", "info.close");
         DailyPlanPageObject daily = openRegularPlayer(ui, "COA-8094");
         String phase = ui.text("player.phase");
@@ -81,8 +92,7 @@ public class KegelOctoberCasesTests extends CoreTestCase {
     @Issue("COA-8170")
     @DisplayName("COA-8170 Cancel preserves Custom Kegel exercises and count")
     public void testCoa8170CancelKeepsExercise() throws Exception {
-        KegelCasePageObject ui = new KegelCasePageObject(driver);
-        preparedUi = ui;
+        KegelCasePageObject ui = prepareKegelUi();
         // Restoration is required even here: a broken Cancel can actually delete the item.
         ui.requireCustomSelectors(true);
         openWorkout(ui, "COA-8170", true);
@@ -92,15 +102,14 @@ public class KegelOctoberCasesTests extends CoreTestCase {
             ui.requestFirstRemoval();
             ui.cancelRemoval();
             Assert.assertEquals("Cancel changed exercise names, count, order or settings", before, ui.snapshot());
-        }, () -> ui.restore(before));
+        }, () -> restoreCustomWorkout(ui, before));
     }
 
     @Test
     @Issue("COA-8171")
     @DisplayName("COA-8171 Empty Custom Kegel disables Start and permits adding an exercise")
     public void testCoa8171EmptyWorkoutDisablesStart() throws Exception {
-        KegelCasePageObject ui = new KegelCasePageObject(driver);
-        preparedUi = ui;
+        KegelCasePageObject ui = prepareKegelUi();
         ui.requireCustomSelectors(true);
         openWorkout(ui, "COA-8171", true);
         List<Exercise> before = ui.snapshot();
@@ -113,7 +122,7 @@ public class KegelOctoberCasesTests extends CoreTestCase {
             ui.add(before.get(0));
             Assert.assertEquals("Adding from an empty list must create exactly one exercise", 1, ui.snapshot().size());
             ui.assertStartEnabled(true);
-        }, () -> ui.restore(before));
+        }, () -> restoreCustomWorkout(ui, before));
     }
 
     @Test
@@ -126,8 +135,7 @@ public class KegelOctoberCasesTests extends CoreTestCase {
         CoachFlowPageObject coach = CoachFlowPageObjectFactory.get(driver);
         String fixture = System.getProperty("coach.kegelUi.fixture");
         if (fixture != null && !fixture.trim().isEmpty()) {
-            preparedUi = new KegelCasePageObject(driver);
-            preparedUi.ensureLoggedOutOnObservedStart(coach);
+            prepareKegelUi().ensureLoggedOutOnObservedStart(coach);
         } else {
             coach.ensureLoggedOutOnStartScreen();
         }
@@ -154,6 +162,7 @@ public class KegelOctoberCasesTests extends CoreTestCase {
         coach.openProfile();
         if (Platform.getInstance().isIOS()) {
             new lib.ui.ios.iOSTestAccountPageObject(driver).assertMarketingProfileEmail(email);
+            saveAccountUserData(email);
             return;
         }
         // Search rendered profile text without including the expected email in a locator/error.
@@ -166,6 +175,7 @@ public class KegelOctoberCasesTests extends CoreTestCase {
         } catch (org.openqa.selenium.TimeoutException wrongAccount) {
             throw new AssertionError("Marketing link logged into an unexpected profile");
         }
+        saveAccountUserData(email);
     }
 
     private DailyPlanPageObject openRegularPlayer(KegelCasePageObject ui, String key) {
@@ -189,7 +199,6 @@ public class KegelOctoberCasesTests extends CoreTestCase {
 
     private DailyPlanPageObject openWorkout(KegelCasePageObject ui, String key, boolean custom) {
         requireMobilePlatform();
-        preparedUi = ui;
         TestData.TestAccount account = TestData.testModelAccount(key);
         CoachFlowPageObject coach = CoachFlowPageObjectFactory.get(driver);
         DailyPlanPageObject daily = DailyPlanPageObjectFactory.get(driver);
@@ -197,10 +206,15 @@ public class KegelOctoberCasesTests extends CoreTestCase {
         daily.closeKegelExerciseFlowIfPresent();
         ui.loginExistingAccount(coach, account.getEmail(), account.getOtp());
         daily.openTodayTab();
-        preparedUi = ui;
+        saveAccountUserData(account.getEmail());
         ui.prepareProgram(daily, custom);
         ui.openWorkout(custom);
         return daily;
+    }
+
+    private void restoreCustomWorkout(KegelCasePageObject ui, List<Exercise> before) {
+        if (hasAccountUserDataSnapshot()) ui.closeCustomWorkoutIfOpen();
+        else ui.restore(before);
     }
 
     private String secret(String name) {
@@ -211,8 +225,9 @@ public class KegelOctoberCasesTests extends CoreTestCase {
 
     @Override
     protected void cleanupSessionForNextTest() {
+        if (preparedUi != null) preparedUi.restoreProgram();
+        restoreAccountUserData();
         if (preparedUi != null) {
-            preparedUi.restoreProgram();
             if (preparedUi.usesProfileFreeAndroidSession()) return;
             if (driver != null && Platform.getInstance().isIOS() && preparedUi.usesQuizProfileLogin()
                     && ("logout".equals(TestData.testIsolationMode()) || "reinstall".equals(TestData.testIsolationMode()))) {
@@ -220,7 +235,7 @@ public class KegelOctoberCasesTests extends CoreTestCase {
                 return;
             }
         }
-        // Core cleanup is iOS-only; these cases also isolate Android runs through UI logout.
+        // These Android cases normalize their own login entry.
         if (driver != null && Platform.getInstance().isAndroid()) {
             CoachFlowPageObjectFactory.get(driver).ensureLoggedOutOnStartScreen();
         } else {

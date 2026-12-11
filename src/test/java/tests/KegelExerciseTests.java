@@ -201,6 +201,9 @@ public class KegelExerciseTests extends CoreTestCase {
         dailyPlan.closeKegelExerciseFlowIfPresent();
         if (dailyPlan.isKegelCompletionIntensityFeedbackDisplayed()) {
             verifyAndroidMutableFixture();
+            if (accountUserDataEnabled()) {
+                saveAccountUserData(TestData.dedicatedKegelPlayerAccount().getEmail());
+            }
             return dailyPlan;
         }
         TestData.deterministicFixture();

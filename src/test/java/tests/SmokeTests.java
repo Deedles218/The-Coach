@@ -36,7 +36,7 @@ public class SmokeTests extends CoreTestCase {
             Assert.assertEquals("Disable automatic permissions", "false", System.getProperty("android.autoGrantPermissions"));
             lib.ui.android.AndroidPermissionPageObject permission=new lib.ui.android.AndroidPermissionPageObject(driver);
             permission.completeFreshJourneyToPermission();permission.allowAndVerifySystemPermission();
-            permission.finishOnboardingToToday();
+            permission.finishOnboardingToToday(this::saveNewOnboardingAccountUserData);
             return;
         }
         requireCleanInstallConfiguration();
@@ -51,6 +51,7 @@ public class SmokeTests extends CoreTestCase {
             coachFlow.assertNotificationPromptIsDisplayed();
             coachFlow.closeNotificationPromptIfPresent();
             onboarding.completeQuestionnaire();
+            saveNewOnboardingAccountUserData();
             onboarding.closePaywallsAndPopups();
             onboarding.waitForToday();
             coachFlow.assertAuthorizedDashboardIsDisplayed();
@@ -60,6 +61,7 @@ public class SmokeTests extends CoreTestCase {
         coachFlow.completeOnboardingUsingConfiguredSteps(Platform.getInstance().getIOSOnboardingStepLocators());
         coachFlow.assertNotificationPromptIsDisplayed();
         coachFlow.assertAuthorizedDashboardIsDisplayed();
+        saveNewOnboardingAccountUserData();
     }
 
     @Test
@@ -144,6 +146,7 @@ public class SmokeTests extends CoreTestCase {
 
         CoachFlowPageObject coachFlow = authorizedCoachFlow();
         coachFlow.openProfile();
+        restoreAccountUserData();
         coachFlow.logOut();
         coachFlow.waitForStartScreen();
     }

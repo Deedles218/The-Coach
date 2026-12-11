@@ -72,6 +72,7 @@ public class ProgramSwitchFeatureTests extends CoreTestCase {
             // promotional screens that can recur when a new session starts.
             OnboardingPageObjectFactory.get(driver).closePaywallsAndPopups();
             OnboardingPageObjectFactory.get(driver).waitForToday();
+            saveAccountUserData(System.getenv("COACH_SNAPSHOT_EMAIL"), System.getenv("COACH_EXPECTED_ACCOUNT_UID"));
         } else if (Platform.getInstance().isAndroid() && Boolean.getBoolean("coach.program.returningZeroProgressFixture")) {
             Assert.assertTrue("Returning fixture is only a supplemental switch check", continuationEnabled() && !requireAnonymous);
             lib.TestData.TestAccount account = lib.TestData.existingProgressAccount();
@@ -84,6 +85,7 @@ public class ProgramSwitchFeatureTests extends CoreTestCase {
         } else if (Platform.getInstance().isAndroid()) {
             AndroidOnboardingPageObject onboarding = new AndroidOnboardingPageObject(driver);
             onboarding.completeNewUserJourneyToPaywall(goal);
+            saveFreshAndroidAccountUserData();
             Runnable finishJourney = () -> finishAndroidJourney(onboarding, requireAnonymous);
             if (Boolean.getBoolean("coach.program.purchaseFixture")) {
                 Assert.assertTrue("Test purchase requires -Dgoogleplay.licenseTester=true",
@@ -100,7 +102,7 @@ public class ProgramSwitchFeatureTests extends CoreTestCase {
                 } else finishJourney.run(); // Play can restore access after a genuine reinstall.
             } else finishJourney.run();
         } else {
-            OnboardingPageObjectFactory.get(driver).completeNewUserJourney(goal);
+            OnboardingPageObjectFactory.get(driver).completeNewUserJourney(goal, this::saveNewOnboardingAccountUserData);
         }
         ProgramSwitchFeaturePageObject flow = new ProgramSwitchFeaturePageObject(driver);
         flow.openToday();
@@ -110,8 +112,9 @@ public class ProgramSwitchFeatureTests extends CoreTestCase {
     private void finishAndroidJourney(AndroidOnboardingPageObject onboarding, boolean requireAnonymous) {
         String target = System.getProperty("coach.program.target");
         List<String> secondary = target == null ? Collections.emptyList() : Collections.singletonList(target);
-        if (requireAnonymous) onboarding.finishAnonymousNewUserJourneyToToday(secondary, true);
-        else onboarding.finishNewUserJourneyToToday(secondary, true);
+        if (requireAnonymous) {
+            onboarding.finishAnonymousNewUserJourneyToToday(secondary, true);
+        } else onboarding.finishNewUserJourneyToToday(secondary, true);
     }
 
     @Test @Issue("COA-9549")
@@ -162,6 +165,7 @@ public class ProgramSwitchFeatureTests extends CoreTestCase {
         }
         ProgramSwitchFeaturePageObject flow = completeFirstItem(true);
         flow.dismissFirstTooltip();
+        restoreAccountUserData();
         Assert.assertTrue("Reinstall requires an Appium mobile driver", driver instanceof InteractsWithApps);
         String appId = platform.isAndroid() ? platform.getAndroidAppPackage() : platform.getIOSBundleId();
         String appPath = platform.isAndroid() ? platform.getAndroidAppPath() : platform.getIOSAppPath();
@@ -259,6 +263,7 @@ public class ProgramSwitchFeatureTests extends CoreTestCase {
         lib.ui.android.AndroidCoachFlowPageObject coach = new lib.ui.android.AndroidCoachFlowPageObject(driver);
         coach.waitForStartScreen();
         coach.authenticateForFixtureSetup(account.getEmail(), account.getOtp());
+        saveAccountUserData(account.getEmail());
         AndroidOnboardingPageObject onboarding = new AndroidOnboardingPageObject(driver);
         onboarding.completePostAuthQuestionnaire(true);
         onboarding.waitForToday();
@@ -444,6 +449,7 @@ public class ProgramSwitchFeatureTests extends CoreTestCase {
                 verify("before-reinstall-no-repeat", before::assertTooltipsAbsent);
             } else checkpoint("before-reinstall-no-repeat", "BLOCKED", "The anonymous first-item precondition was unavailable");
             Allure.addAttachment("Logcat before reinstall", "text/plain", DriverLogCollector.collect(driver), "log");
+            restoreAccountUserData();
             Platform platform = Platform.getInstance();
             InteractsWithApps apps = (InteractsWithApps) driver;
             Assert.assertTrue("Could not uninstall requested APK", apps.removeApp(platform.getAndroidAppPackage()));

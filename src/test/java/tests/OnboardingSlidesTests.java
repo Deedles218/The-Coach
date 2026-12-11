@@ -36,6 +36,9 @@ public class OnboardingSlidesTests extends CoreTestCase {
                     CoachFlowPageObjectFactory.get(driver).activateAppIfPossible();
                 }
                 onboarding.completeNewUserJourneyToPaywall(slides.goal());
+                saveNewOnboardingAccountUserData();
+            } else {
+                saveAccountUserData(System.getenv("COACH_SNAPSHOT_EMAIL"), System.getenv("COACH_EXPECTED_ACCOUNT_UID"));
             }
             slides.startMediaRecording();
             onboarding.closePaywallsBeforeSlides(slides.header(1));

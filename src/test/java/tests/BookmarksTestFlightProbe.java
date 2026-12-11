@@ -62,7 +62,7 @@ public class BookmarksTestFlightProbe extends BookmarksTests {
             bookmarks.openFromToday();
             bookmarks.assertCard(lesson);
             bookmarks.assertTooltipVisible(tooltip);
-        }, () -> handoff("ensure-rc"));
+        }, this::restoreBeforeReturningToRc);
     }
 
     @Test
@@ -118,7 +118,12 @@ public class BookmarksTestFlightProbe extends BookmarksTests {
                     bookmarks.assertCardAbsent(practice);
                 }
             });
-        }, () -> handoff("ensure-rc"));
+        }, this::restoreBeforeReturningToRc);
+    }
+
+    private void restoreBeforeReturningToRc() throws Exception {
+        restoreAccountUserData();
+        handoff("ensure-rc");
     }
 
     private void handoff(String phase) throws Exception {

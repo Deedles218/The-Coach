@@ -19,7 +19,9 @@ import java.util.concurrent.TimeUnit;
 @Feature("COA-9551 video player")
 public class VideoPlayerFeatureTests extends CoreTestCase {
     private VideoLessonPlayerPageObject preparePlayer() {
-        if (!Boolean.getBoolean("coach.video.useCurrentAccount")) {
+        if (Boolean.getBoolean("coach.video.useCurrentAccount")) {
+            saveAccountUserData(System.getenv("COACH_SNAPSHOT_EMAIL"), System.getenv("COACH_EXPECTED_ACCOUNT_UID"));
+        } else {
             TestData.TestAccount account = TestData.testModelAccount("COA-9551");
             CoachFlowPageObject coach = CoachFlowPageObjectFactory.get(driver);
             coach.ensureExistingProgressUserIsLoggedIn(account.getEmail(), account.getOtp());

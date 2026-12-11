@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import uuid
@@ -77,7 +78,8 @@ def execute(args, variant, case, stage, action, email, otp):
     local, domain = email.split('@', 1)
     free_email = local.split('+', 1)[0] + '+coa9222a' + uuid.uuid4().hex[:12] + '@' + domain
     env.update(COACH_EXISTING_PROGRESS_EMAIL=email, COACH_EXISTING_PROGRESS_OTP=otp,
-               COACH_VALID_EMAIL_WITHOUT_PROGRESS=free_email)
+               COACH_VALID_EMAIL_WITHOUT_PROGRESS=free_email,
+               COACH_ANDROID_EVIDENCE_APK_SHA256=args.apk_sha256[variant])
     common = ['-Dplatform=android', '-Dandroid.udid=' + args.device,
               '-Dandroid.deviceName=COA-9222 test Android', '-Dandroid.platformVersion=13',
               '-Dandroid.appPackage=' + package, '-Dandroid.appActivity=com.vamapps.thecoach.MainActivity',
@@ -85,6 +87,7 @@ def execute(args, variant, case, stage, action, email, otp):
               '-Donboarding.goal=' + ('Cultivate desire' if variant == 'her' else 'Beat premature ejaculation')]
     try:
         prep = run_maven(common + ['-Dtest=tests.AndroidEmailEnforcementPreparation',
+                         '-Dcoach.qa.userdata.enabled=false',
                          '-Dcoach.emailEnforcement.prepareStage=' + stage,
                          '-Dcoach.emailEnforcement.output=' + str(output),
                          '-Dallure.results.directory=' + str(output / 'preparation-allure')],
@@ -103,6 +106,7 @@ def execute(args, variant, case, stage, action, email, otp):
         fixture = output / 'fixture.properties'
         fixture.write_text(template + f'\ncase=COA-{case}\nstage={stage}\ndismiss.action={action}\n')
         code = run_maven(common + ['-Dtest=tests.AndroidEmailEnforcementTests#' + METHODS[case],
+                         '-Dcoach.qa.userdata.enabled=true',
                          '-Dcoach.emailEnforcement.fixture=' + str(fixture),
                          '-Dallure.results.directory=' + str(output / 'allure-results')],
                          env, output / 'test.log', [email, otp, free_email, uid])
@@ -148,13 +152,23 @@ def main():
     parser.add_argument('--reset-dedicated-test-installation', action='store_true', required=True)
     args = parser.parse_args()
     args.output = args.output.resolve()
-    args.output.mkdir(parents=True, exist_ok=True)
     selected = [d for d in DATASETS if not args.dataset or '-'.join(d) == args.dataset]
     if not selected:
         parser.error('Unknown or excluded dataset')
+    variants = ('him', 'her') if args.variant == 'both' else (args.variant,)
+    args.apk_sha256 = {}
+    for variant in variants:
+        key = f'COACH_ANDROID_EVIDENCE_{variant.upper()}_APK_SHA256'
+        digest = os.environ.get(key, '')
+        if not digest and len(variants) == 1:
+            digest = os.environ.get('COACH_ANDROID_EVIDENCE_APK_SHA256', '')
+        if not re.fullmatch(r'[a-f0-9]{64}', digest):
+            parser.error(f'Supply the reviewed preprod APK SHA-256 in {key}')
+        args.apk_sha256[variant] = digest
     email, otp = credentials()
+    args.output.mkdir(parents=True, exist_ok=True)
     results = []
-    for variant in ('him', 'her') if args.variant == 'both' else (args.variant,):
+    for variant in variants:
         for case, stage, action in selected:
             print(f'START {variant}-{case}-{stage}-{action}', flush=True)
             result = execute(args, variant, case, stage, action, email, otp)

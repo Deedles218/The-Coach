@@ -12,6 +12,8 @@ import sys
 from datetime import datetime
 import urllib.request
 
+from read_ios_email_enforcement import BUNDLES, PREPROD_HOST
+
 ROOT = Path(__file__).resolve().parents[1]
 EXISTING = ("COACH_EXISTING_PROGRESS_EMAIL", "COACH_EXISTING_PROGRESS_OTP")
 KEGEL_ACCOUNT = ("COACH_KEGEL_PLAYER_EMAIL", "COACH_KEGEL_PLAYER_OTP")
@@ -272,6 +274,9 @@ def command_for(name, props, env, info, device, results, git_sha, selector=None)
         controlled["ios.isHeadless"] = props.get("ios.isHeadless", env.get("IOS_IS_HEADLESS", "true"))
     values = dict(props)
     values.update(controlled)
+    host, _ = BUNDLES.get(info["CFBundleIdentifier"], (None, None))
+    if host == PREPROD_HOST:
+        values.setdefault("coach.qa.userdata.enabled", "true")
     arguments = ["-D" + key + "=" + value for key, value in values.items()]
     if profile["mode"] == "installed":
         return ["mvn", "test"] + arguments

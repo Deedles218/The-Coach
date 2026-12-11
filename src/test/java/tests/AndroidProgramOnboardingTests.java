@@ -30,6 +30,7 @@ public class AndroidProgramOnboardingTests extends CoreTestCase {
         onboarding.completeNewUserJourneyToPaywall(Platform.getInstance().getOnboardingGoal());
         onboarding.closePaywallsAndPopupsUntil(() -> selection.isElementVisible(
                 "xpath://*[@text=" + org.openqa.selenium.support.ui.Quotes.escape(AndroidProgramSelectionPageObject.FIRST_INTERSTITIAL) + "]"));
+        saveFreshAndroidAccountUserData();
         main = selection.showMyJourney();
         Assert.assertEquals("Recommendation differs from the configured goal dataset",
                 Objects.requireNonNull(System.getProperty("coach.programOnboarding.expectedMain"),

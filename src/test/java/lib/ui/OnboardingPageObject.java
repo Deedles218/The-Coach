@@ -17,7 +17,16 @@ abstract public class OnboardingPageObject extends MainPageObject {
 
     @Step("Complete new-user onboarding for goal: {goal.displayName}")
     public int completeNewUserJourney(OnboardingGoal goal) {
+        return completeNewUserJourney(goal, () -> {});
+    }
+
+    public int completeNewUserJourney(OnboardingGoal goal, Runnable afterQuestionnaire) {
         completeNewUserJourneyToPaywall(goal);
+        afterQuestionnaire.run();
+        return finishNewUserJourneyToToday();
+    }
+
+    protected int finishNewUserJourneyToToday() {
         int paywallsClosed = closePaywallsAndPopups();
         waitForToday();
         return paywallsClosed;

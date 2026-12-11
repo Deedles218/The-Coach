@@ -34,6 +34,7 @@ public class AndroidUpdateTests extends AndroidTestCase {
             coach.waitForStartScreen();
             TestData.TestAccount account = TestData.existingProgressAccount();
             coach.authenticateForFixtureSetup(account.getEmail(), account.getOtp());
+            saveAccountUserData(account.getEmail(), expectedUid);
             if (coach.isElementVisible("id:com.vamapps.thecoach:id/tvAnswerNum")) {
                 AndroidOnboardingPageObject onboarding = new AndroidOnboardingPageObject(driver);
                 onboarding.selectGoal(lib.ui.OnboardingGoal.BEAT_PREMATURE_EJACULATION);

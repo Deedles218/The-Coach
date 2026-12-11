@@ -137,6 +137,12 @@ If a fresh user is already at the first uncompleted product slide, add
 still requires that the first slide appears; it cannot bypass a consumed visit.
 Avoid backgrounding/switching apps between preparation and completion.
 
+For preprod, COA-9950 saves the account before the test advances the first
+slide. With `-Donboarding.slides.prepared=true`, set `COACH_EXPECTED_ACCOUNT_UID`
+for the prepared anonymous profile or `COACH_SNAPSHOT_EMAIL` for the prepared
+registered QA profile. Each repeat requires a first-visit installation for the
+product slides.
+
 For COA-9431 use the same device options, replace the test selector with
 `tests.OnboardingSlidesTests#testExistingProgressUserDoesNotSeeSlides`, and supply
 `COACH_EXISTING_PROGRESS_EMAIL` and `COACH_EXISTING_PROGRESS_OTP` via the existing

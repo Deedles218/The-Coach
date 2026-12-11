@@ -21,7 +21,7 @@ public class AndroidPushPermissionTests extends AndroidTestCase {
     @Test @Issue("COA-7914")
     public void testCleanInstallOnboardingAndNotificationPermission() throws Exception {
         requireFixture();verifyJourney();
-        new AndroidPermissionPageObject(driver).finishOnboardingToToday();
+        new AndroidPermissionPageObject(driver).finishOnboardingToToday(this::saveNewOnboardingAccountUserData);
     }
     @Test @Issue("COA-1953")
     @io.qameta.allure.junit4.DisplayName("COA-1953 Android reinstall requests notification permission again")

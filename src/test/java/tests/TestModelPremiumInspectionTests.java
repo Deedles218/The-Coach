@@ -33,6 +33,7 @@ public class TestModelPremiumInspectionTests extends CoreTestCase {
         if (mail.resumeAnonymousMailProfile()) {
             anonymousUid = SimulatorTestIdentity.currentUid();
             SimulatorTestIdentity.requireOwnedAnonymousMailFixture(anonymousUid);
+            saveAccountUserData(null, anonymousUid);
             mail.loginExistingAccountFromAnonymousProfile(account);
             Assert.assertNotEquals("Inspection still uses the anonymous account", anonymousUid, SimulatorTestIdentity.currentUid());
         } else {

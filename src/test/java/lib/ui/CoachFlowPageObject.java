@@ -3,6 +3,7 @@ package lib.ui;
 import io.appium.java_client.HidesKeyboard;
 import io.qameta.allure.Step;
 import lib.AccountVariantMismatchException;
+import lib.CoreTestCase;
 import lib.Platform;
 import lib.ui.factories.DailyPlanPageObjectFactory;
 import org.junit.Assert;
@@ -198,6 +199,7 @@ abstract public class CoachFlowPageObject extends MainPageObject {
         this.assertOtpScreenIsDisplayedForEmail(email);
         this.typeSecurityCode(otpCode);
         this.completeAuthorizationAfterSecurityCode();
+        CoreTestCase.checkpointAuthenticatedAccount(driver, email);
     }
 
     @Step("Complete authorization after entering the security code")

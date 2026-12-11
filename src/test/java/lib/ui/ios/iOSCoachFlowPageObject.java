@@ -268,6 +268,7 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
     // No @Step: the argument is a credential and must not enter Allure parameters.
     public void assertAuthenticatedProfileForEmail(String email) {
         assertProfileForEmail(email, true);
+        lib.CoreTestCase.checkpointAuthenticatedAccount(driver, email);
     }
 
     // A web-paid deferred session may still require email confirmation (COA-6802).
@@ -478,6 +479,7 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
                 Assert.assertTrue("Quiz/Profile login requires an observed quiz-profile fixture",
                         flow.usesQuizProfileLogin());
                 flow.loginExistingAccount(this, email, otpCode);
+                lib.CoreTestCase.checkpointAuthenticatedAccount(driver, email);
                 return;
             }
             super.ensureExistingProgressUserIsLoggedIn(email, otpCode);

@@ -22,6 +22,14 @@ import java.util.Collections;
 /** COA-9549 controls observed in the preprod iOS and 1.41.2 Android builds. */
 public final class ProgramSwitchFeaturePageObject extends MainPageObject {
     private static final String ANDROID_ID = Platform.getInstance().getAndroidAppPackage() + ":id/";
+    private static final String ANDROID_TODAY_STAGE = "id:" + ANDROID_ID + "tvDaysNumber";
+    private static final String ANDROID_LESSON_RATING = "id:" + ANDROID_ID + "rvFeedBackDetails";
+    private static final String ANDROID_LESSON_REACTION = "id:" + ANDROID_ID + "button_like";
+    private static final String ANDROID_LOADING_FEEDBACK_CLOSE = "xpath://*[@resource-id='" + ANDROID_ID + "btnClose'"
+            + " and @enabled='true' and ../*[@resource-id='" + ANDROID_ID + "pbLoading']]";
+
+    private enum ReaderTransition { NEXT_PAGE, FINISHED }
+
     private final DailyPlanPageObject today;
     private final boolean android;
 
@@ -177,23 +185,29 @@ public final class ProgramSwitchFeaturePageObject extends MainPageObject {
             WebElement next = waitForElementEnabled(continueButton, "Cannot advance Daily Plan item", 15);
             assertContentAccessible(content);
             String before = readerContentSignature();
+            if (android) Assert.assertFalse("Android reader has no content or action before Continue", before.isEmpty());
             next.click();
-            createWait(10).withMessage("Daily Plan content did not advance; check its answer fixture")
+            ReaderTransition transition = createWait(10)
+                    .withMessage("Daily Plan content did not advance; check its answer fixture")
                     .until(ignored -> {
                         assertContentAccessible(content);
-                        return !before.equals(readerContentSignature());
+                        String current = readerContentSignature();
+                        if (android && current.isEmpty()) {
+                            return isAndroidLessonFeedbackVisible() || isElementVisible(ANDROID_TODAY_STAGE)
+                                    ? ReaderTransition.FINISHED : null;
+                        }
+                        return before.equals(current) ? null : ReaderTransition.NEXT_PAGE;
                     });
+            if (transition == ReaderTransition.FINISHED) break;
             if (page == 19) Assert.fail("Daily Plan item did not reach FINISH within 20 pages");
         }
         if (android) {
-            String rating = "id:" + ANDROID_ID + "rvFeedBackDetails";
-            String reaction = "id:" + ANDROID_ID + "button_like";
-            String todayStage = "id:" + ANDROID_ID + "tvDaysNumber";
-            waitForFirstElementPresent(new String[]{rating, reaction, todayStage},
+            waitForFirstElementPresent(new String[]{ANDROID_LESSON_RATING, ANDROID_LESSON_REACTION,
+                            ANDROID_TODAY_STAGE, ANDROID_LOADING_FEEDBACK_CLOSE},
                     "Android did not open Today or optional feedback after Finish", 15);
-            if (isElementVisible(rating) || isElementVisible(reaction)) {
+            if (isAndroidLessonFeedbackVisible()) {
                 waitForElementAndClick("id:" + ANDROID_ID + "btnClose", "Cannot close optional lesson feedback", 10);
-                waitForElementVisible(todayStage, "Today did not return after closing lesson feedback", 10);
+                waitForElementVisible(ANDROID_TODAY_STAGE, "Today did not return after closing lesson feedback", 10);
             }
         }
         if (!android && isElementVisible("xpath://XCUIElementTypeStaticText[@name='How would you rate the lesson?' and @visible='true']")) {
@@ -212,12 +226,16 @@ public final class ProgramSwitchFeaturePageObject extends MainPageObject {
                 content.isContentPaywallVisible());
     }
 
+    private boolean isAndroidLessonFeedbackVisible() {
+        return isElementVisible(ANDROID_LESSON_RATING) || isElementVisible(ANDROID_LESSON_REACTION)
+                || isElementVisible(ANDROID_LOADING_FEEDBACK_CLOSE);
+    }
+
     private String readerContentSignature() {
         if (!android) return driver.getPageSource();
         java.util.List<String> text = getElementAccessibleNames("xpath://*[@resource-id='" + ANDROID_ID
                 + "rvLessonDetail']//*[@text!=''] | //*[@resource-id='" + ANDROID_ID + "bContinueLesson']");
-        Assert.assertFalse("Android reader has no content or action", text.isEmpty());
-        return text.toString();
+        return text.isEmpty() ? "" : text.toString();
     }
 
     public void openSelector() {

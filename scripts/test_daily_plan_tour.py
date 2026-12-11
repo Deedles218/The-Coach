@@ -1,16 +1,20 @@
 import argparse
+from contextlib import contextmanager, redirect_stdout
 import hashlib
+from io import StringIO
 import json
+import os
+import tempfile
 import unittest
 import subprocess
 import sys
 import plistlib
-from unittest.mock import patch
+from unittest.mock import call, patch
 from pathlib import Path
 
 from read_daily_plan_tour import enabled, observe, first_content, ios_tour_flags
 from observe_daily_plan_tour import fresh
-from run_daily_plan_tour import command
+from run_daily_plan_tour import command, main as run_tour, reopen_restored_app
 
 
 class TourEvidenceTests(unittest.TestCase):
@@ -107,9 +111,77 @@ print(child.strip()+':'+commands.readline().strip(),flush=True)
             self.assertIn('-Dplatform=' + platform, cmd)
             self.assertIn('-D' + platform + '.noReset=true', cmd)
             self.assertIn('-D' + platform + '.fullReset=false', cmd)
+            self.assertIn('-Dcoach.qa.userdata.enabled=false', cmd)
             self.assertFalse(any(k in env for k in ('ANDROID_APP', 'IOS_APP', 'IOS_SESSION_BUNDLE_ID')))
             self.assertEqual('logout', env['TEST_ISOLATION_MODE'])
             self.assertEqual('1', env['COACH_TOUR_LEASED'])
+
+    def test_preprod_runner_snapshots_even_without_the_old_switch(self):
+        uid = 'A' * 28
+        events = []
+
+        @contextmanager
+        def snapshot(args, email, expected_uid, existing_lease):
+            self.assertEqual((args.platform, email, expected_uid), ('ios', 'qa@example.test', uid))
+            self.assertFalse(existing_lease.closed)
+            events.append('save')
+            try:
+                yield
+            finally:
+                events.append('restore')
+
+        def maven(cmd, **kwargs):
+            events.append('maven')
+            return subprocess.CompletedProcess(cmd, 7)
+
+        def local_flags(device, app):
+            events.append('local flags')
+            return {}
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = root / 'fixture.properties'
+            fixture.write_text('reviewed fixture')
+            args = ['run_daily_plan_tour.py', '--case', 'COA-9919', '--platform', 'ios',
+                    '--device', 'test-device', '--app', 'com.vamapps.preprod.The-Coach',
+                    '--fixture', str(fixture), '--appium-url', 'http://127.0.0.1:4733']
+            with patch('run_daily_plan_tour.ROOT', root), patch.object(Path, 'home', return_value=root), \
+                    patch.dict(os.environ, {'COACH_TOUR_UID': uid, 'COACH_TOUR_EMAIL': 'qa@example.test'}), \
+                    patch.object(sys, 'argv', args), patch('run_daily_plan_tour.preserve', side_effect=snapshot), \
+                    patch('run_daily_plan_tour.subprocess.check_output', side_effect=['revision', b'', '']), \
+                    patch('run_daily_plan_tour.subprocess.run', side_effect=maven), \
+                    patch('read_daily_plan_tour.config', return_value={}), \
+                    patch('read_daily_plan_tour.ios_tour_flags', side_effect=local_flags), \
+                    patch('run_daily_plan_tour.reopen_restored_app', side_effect=lambda args: events.append('reopen')), \
+                    redirect_stdout(StringIO()):
+                self.assertEqual(run_tour(), 7)
+            metadata = json.loads(next(root.glob('target/tour-runs/**/run.json')).read_text())
+            self.assertTrue(metadata['qa_userdata'])
+            self.assertTrue(metadata['qa_userdata_restored'])
+            self.assertTrue(metadata['post_restore_reopened'])
+            self.assertEqual(metadata['maven_exit_code'], 7)
+        self.assertEqual(events, ['save', 'maven', 'restore', 'local flags', 'reopen'])
+
+    def test_reopen_force_stops_and_launches_only_the_leased_android_app(self):
+        args = self.args('android')
+        with patch('run_daily_plan_tour.adb', side_effect=[b'', b'Status: ok\n']) as adb:
+            reopen_restored_app(args)
+        self.assertEqual(adb.call_args_list, [
+            call(args.device, 'shell', 'am', 'force-stop', args.app),
+            call(args.device, 'shell', 'am', 'start', '-W', '-n', args.app + '/.MainActivity'),
+        ])
+
+    def test_reopen_uses_the_ios_device_type_and_default_launch_arguments(self):
+        args = self.args('ios')
+        for device, expected in (
+            ('12345678-0123456789ABCDEF', ['devicectl', 'device', 'process', 'launch', '--terminate-existing', '--device']),
+            ('01234567-89AB-CDEF-0123-456789ABCDEF', ['simctl', 'launch', '--terminate-running-process']),
+        ):
+            args.device = device
+            with patch('run_daily_plan_tour.subprocess.run') as launch:
+                reopen_restored_app(args)
+            launch.assert_called_once_with(['xcrun', *expected, device, args.app], check=True,
+                                           stdin=subprocess.DEVNULL, capture_output=True, timeout=35)
 
     def test_tracked_content_variant_cannot_run_under_an_unrelated_case(self):
         args = self.args('android'); args.check = 'tracked-open'

@@ -2,6 +2,11 @@ package lib;
 
 /** Driver isolation shared only by navigation-tour scenarios and explicit account preparation. */
 public abstract class DailyPlanTourTestCase extends IOSPreprodTestCase {
+    @Override protected boolean accountUserDataEnabledByDefault() {
+        // The parent runner holds the tour snapshot across the Maven process.
+        return false;
+    }
+
     @Override protected org.openqa.selenium.remote.RemoteWebDriver createDriver() throws Exception {
         boolean android = Platform.getInstance().isAndroid();
         String wdaUrl = System.getProperty("coach.tour.wdaUrl");

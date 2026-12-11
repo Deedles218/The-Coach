@@ -37,7 +37,12 @@ public class IOSEmailEnforcementTests extends CoreTestCase {
         reachDailyWithoutDismissingRequest();
         ui.assertStage(fixture.stage());
         baseline = fixture.evidence("account");
-        EmailEnforcementFixture.assertUnlinked(baseline);
+        if (!fixture.newUser()) {
+            EmailEnforcementFixture.assertUnlinked(baseline);
+            saveAccountUserData(null, System.getenv("COACH_EMAIL_ENFORCEMENT_UID"));
+        } else {
+            saveAccountUserData(null, EmailEnforcementFixture.unlinkedFirebaseUidBinding(baseline));
+        }
     }
 
     protected void requireScenarioPlatform() { requireIOSPlatform(); }

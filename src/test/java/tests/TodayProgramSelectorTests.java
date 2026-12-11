@@ -5,6 +5,7 @@ import lib.*;
 import lib.ui.CoachFlowPageObject;
 import lib.ui.ExplorePageObject;
 import lib.ui.factories.*;
+import lib.ui.ios.iOSCoachFlowPageObject;
 import lib.ui.ios.iOSProgramSelectorPageObject;
 import org.junit.*;
 import org.openqa.selenium.Rectangle;
@@ -78,10 +79,17 @@ public class TodayProgramSelectorTests extends CoreTestCase {
     }
 
     private void restoreSourceProgram() {
-        today.dismissSelectorIfOpen();
-        if (!today.getActiveProgramName().equalsIgnoreCase("Last Longer")) {
-            today.openProgramSelector();
-            today.selectProgram("Last Longer");
+        // Login snapshots precede any UI repair of an interrupted fixture.
+        if (hasAccountUserDataSnapshot() && "Last Longer".equalsIgnoreCase(activeProgram)) {
+            restoreAccountUserDataAndReopen();
+            new iOSCoachFlowPageObject(driver).dismissPreparedSessionStartupPrompts();
+            today.openTodayTab();
+        } else {
+            today.dismissSelectorIfOpen();
+            if (!today.getActiveProgramName().equalsIgnoreCase("Last Longer")) {
+                today.openProgramSelector();
+                today.selectProgram("Last Longer");
+            }
         }
         today.waitForSelectedProgram("Last Longer");
         Assert.assertEquals("Original program day was not restored", sourceDay, today.getCurrentDayLabel());
@@ -126,9 +134,12 @@ public class TodayProgramSelectorTests extends CoreTestCase {
         AssertionError injected = new AssertionError("Deliberate failure after selecting destination program");
         try {
             RestoringTestAction.run(() -> {
-                today.openProgramSelector();
-                today.selectProgram("Keep It Hard");
-                today.waitForSelectedProgram("Keep It Hard");
+                try {
+                    today.ensureProgramSelected("Keep It Hard");
+                } catch (RuntimeException | AssertionError failure) {
+                    captureBeforeRestoration(failure);
+                    throw failure;
+                }
                 throw injected;
             }, this::restoreSourceProgram);
             Assert.fail("Injected failure was swallowed");

@@ -6,6 +6,7 @@ import io.appium.java_client.android.nativekey.KeyEvent;
 import io.qameta.allure.Step;
 import lib.Platform;
 import lib.AccountVariantMismatchException;
+import lib.CoreTestCase;
 import lib.ui.CoachFlowPageObject;
 import lib.ui.DailyPlanPageObject;
 import lib.ui.factories.DailyPlanPageObjectFactory;
@@ -257,6 +258,7 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
         String actual = driver.findElement(By.id(APP_PACKAGE + ":id/tvUserName")).getText();
         Assert.assertTrue("Android Profile identity differs from the configured fixture",
                 email.equalsIgnoreCase(actual.trim()));
+        CoreTestCase.checkpointAuthenticatedAccount(driver, email);
     }
 
     @Override
@@ -273,7 +275,10 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
                 });
                 String actualEmail = driver.findElement(By.id(APP_PACKAGE + ":id/tvUserName")).getText();
                 returnToMainScreenFromProfile();
-                if (email.equalsIgnoreCase(actualEmail.trim())) return;
+                if (email.equalsIgnoreCase(actualEmail.trim())) {
+                    CoreTestCase.checkpointAuthenticatedAccount(driver, email);
+                    return;
+                }
             }
         }
 
@@ -445,6 +450,7 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
     @Override
     public void loginWithEmailAndOtp(String email, String otpCode) {
         authenticateForFixtureSetup(email, otpCode);
+        checkpointAuthenticatedProfile(email);
         if (isElementPresent(ANDROID_POST_AUTH_QUESTIONNAIRE_MARKER)) {
             completePostLoginGoalsIfPresent();
         }
@@ -463,9 +469,14 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
     public void loginForFixturePreparation(String email, String otpCode) {
         Platform.getInstance().validateAndroidPostAuthFixturePreparation();
         authenticateForFixtureSetup(email, otpCode);
+        checkpointAuthenticatedProfile(email);
         new AndroidOnboardingPageObject(driver).completePostAuthQuestionnaire();
         waitForAuthorizedDashboard();
         openToday();
+    }
+
+    protected void checkpointAuthenticatedProfile(String email) {
+        CoreTestCase.checkpointAuthenticatedAccount(driver, email);
     }
 
     /** Authentication only; setup callers handle the account's required onboarding explicitly. */

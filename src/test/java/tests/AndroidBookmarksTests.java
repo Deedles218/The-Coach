@@ -52,6 +52,7 @@ public class AndroidBookmarksTests extends BookmarksTests {
         bookmarks.closeOpenedContentIfPresent();
         if (bookmarks.isScreenVisible()) bookmarks.backFromBookmarks();
         coach.assertAuthorizedDashboardIsDisplayed();
+        snapshotCurrentBookmarksAccount();
         coach.openToday();
     }
 

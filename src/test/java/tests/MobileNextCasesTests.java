@@ -23,6 +23,7 @@ import lib.ui.factories.ModulesPageObjectFactory;
 import lib.ui.factories.OnboardingPageObjectFactory;
 import lib.ui.ios.iOSCoachFlowPageObject;
 import org.junit.Assert;
+import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -71,13 +72,7 @@ public class MobileNextCasesTests extends CoreTestCase {
     @DisplayName("COA-7980 Lesson completion survives closing and reopening the app")
     public void testCoa7980LessonCompletionSurvivesRestart() {
         CoachFlowPageObject coach = CoachFlowPageObjectFactory.get(driver);
-        String email;
-        if (usesPreparedProfile()) {
-            email = TestData.existingProgressAccountEmail();
-            PreparedMobileProfile.verifyFromToday(coach);
-        } else {
-            email = loginDedicatedAccount().getEmail();
-        }
+        String email = verifyLessonAccount(coach);
         ModulesPageObject androidModules = null;
         ModuleStage originalStage = null;
         if (Platform.getInstance().isAndroid() && fixture.required("day").startsWith("Stage ")) {
@@ -102,6 +97,21 @@ public class MobileNextCasesTests extends CoreTestCase {
             }
         } else coach.openToday();
         content.assertCompletedLessonAfterRestart(fixture);
+    }
+
+    @Test @Issue("COA-7980")
+    @DisplayName("Daily lesson starts incomplete and shows completion with COA-9950 isolation")
+    public void testCoa7980LessonCheckboxWithUserdataRestore() {
+        Assume.assumeTrue("This repeatable lesson scenario requires COA-9950", accountUserDataEnabled());
+        verifyLessonAccount(CoachFlowPageObjectFactory.get(driver));
+        Assert.assertTrue("Save the verified profile before completing the lesson", hasAccountUserDataSnapshot());
+        new DailyContentCompletionPageObject(driver).finishLessonForPersistence(fixture);
+    }
+
+    private String verifyLessonAccount(CoachFlowPageObject coach) {
+        if (!usesPreparedProfile()) return loginDedicatedAccount().getEmail();
+        PreparedMobileProfile.verifyFromToday(coach);
+        return TestData.existingProgressAccountEmail();
     }
 
     private void assertRestoredProfileEmail(CoachFlowPageObject coach, String email) {

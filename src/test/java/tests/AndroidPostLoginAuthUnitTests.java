@@ -40,4 +40,18 @@ public class AndroidPostLoginAuthUnitTests {
         catch (AssertionError expected) { Assert.assertEquals("Unexpected questionnaire", expected.getMessage()); }
         Assert.assertEquals(Arrays.asList("otp", "two-goals"), auth.actions);
     }
+
+    @Test public void aFailedQuestionnaireStillHasTheSnapshotTakenAfterOtp() {
+        Auth auth = new Auth() {
+            @Override protected void checkpointAuthenticatedProfile(String email) { actions.add("snapshot"); }
+        };
+        auth.rejectGoals = true;
+        try {
+            auth.loginWithEmailAndOtp("fixture@example.invalid", "0000");
+            Assert.fail("Unexpected questionnaire was accepted");
+        } catch (AssertionError failure) {
+            Assert.assertEquals("Unexpected questionnaire", failure.getMessage());
+        }
+        Assert.assertEquals(Arrays.asList("otp", "snapshot", "two-goals"), auth.actions);
+    }
 }

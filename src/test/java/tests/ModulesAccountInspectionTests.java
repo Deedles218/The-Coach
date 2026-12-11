@@ -31,6 +31,7 @@ public class ModulesAccountInspectionTests extends CoreTestCase {
             String expectedUid = System.getenv("COACH_COA9044_UID");
             Assert.assertNotNull("Verify the supplied account UID before onboarding", expectedUid);
             Assert.assertEquals("Wrong account; questionnaire preserved", expectedUid, SimulatorTestIdentity.currentUid());
+            saveAccountUserData(account.getEmail(), expectedUid);
             OnboardingPageObject onboarding = OnboardingPageObjectFactory.get(driver);
             onboarding.selectGoal(OnboardingGoal.BEAT_PREMATURE_EJACULATION);
             onboarding.completeQuestionnaire();

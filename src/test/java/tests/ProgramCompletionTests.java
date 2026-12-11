@@ -71,6 +71,8 @@ public class ProgramCompletionTests extends IOSPreprodTestCase {
         List<String> issues = new ArrayList<>();
         String stage = "preparation";
         try {
+            saveAccountUserData(System.getenv("COACH_PROGRAM_COMPLETION_EMAIL"),
+                    System.getenv("COACH_PROGRAM_COMPLETION_UID"));
             ProgramCompletionEvidence api = new ProgramCompletionEvidence(folder);
             String id = (String)program.get("id"), total = String.valueOf(((Number)program.get("total_days")).intValue());
             Map<String,Object> before = api.call("prepare", "before", "--program", id, "--total-days", total,

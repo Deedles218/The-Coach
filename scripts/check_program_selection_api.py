@@ -12,10 +12,12 @@ from pathlib import Path
 import re
 import sqlite3
 import tempfile
+from types import SimpleNamespace
 import urllib.error
 import urllib.request
 
 from read_android_module_content import NoRedirect
+from qa_userdata_snapshot import preserve
 from read_ios_email_enforcement import BUNDLES, copy_data, installed_build
 from read_update_account import PREPROD_HOST, cached_headers
 from read_program_selection_exchange import read_exchange, is_selection_route, is_activation_route
@@ -276,17 +278,22 @@ def restore(session, original):
     require(session.snapshot() == original, 'Original selection/progress was not fully restored')
 
 
-def run(session, operation, evidence, program=None, recommendation=False, exchange=None, not_before_ms=None, content_route=None):
+def require_first_activation_binding(session):
+    expected_uid = getattr(session, 'expected_uid', None)
+    require(os.environ.get('COACH_PROGRAM_SELECTION_CASE') == 'COA-9797'
+            and bool(expected_uid) and expected_uid == getattr(session, 'uid', None),
+            'First activation requires the dedicated COA-9797 UID binding')
+
+
+def run(session, operation, evidence, program=None, recommendation=False, exchange=None, not_before_ms=None,
+        content_route=None, *, restore_selection=True):
     require(operation in CHECKS, 'Unsupported program selection check')
     require(not getattr(session, 'read_only', False) or operation == 'new-onboarding-profile',
             'Production sessions allow only the read-only onboarding prerequisite')
     original = session.snapshot()
     evidence['original'] = original
     if operation == 'first-activation':
-        require(os.environ.get('COACH_PROGRAM_SELECTION_CASE') == 'COA-9797'
-                and getattr(session, 'expected_uid', None) == getattr(session, 'uid', None)
-                and bool(getattr(session, 'expected_uid', None)),
-                'First activation requires the dedicated COA-9797 UID binding')
+        require_first_activation_binding(session)
         require(isinstance(program, str) and re.fullmatch(r'[a-z0-9_]{1,80}', program), 'Invalid program_id')
         require(original['main'] is None and not original['secondary'], 'First activation requires no saved roles')
         require(original['catalog_membership'].get(program) == 'none', 'First activation requires an available unadded program')
@@ -374,8 +381,24 @@ def run(session, operation, evidence, program=None, recommendation=False, exchan
         require(after == before, 'Rejected transition changed account selection/progress')
         require(status == 400, 'Expected HTTP 400 for invalid transition; got ' + str(status))
     finally:
-        restore(session, original)
-        evidence['restored'] = True
+        if restore_selection:
+            restore(session, original)
+            evidence['restored'] = True
+
+
+def run_command(session, args, evidence):
+    if args.operation not in OPERATIONS and args.operation != 'first-activation':
+        run(session, args.operation, evidence, args.program, args.recommendation,
+            args.exchange, args.not_before_ms, args.content_route)
+        return
+    require(not session.read_only, 'Program selection mutations require a preprod account')
+    if args.operation == 'first-activation':
+        require_first_activation_binding(session)
+    snapshot_source = SimpleNamespace(platform=args.platform, device=args.device, app=args.bundle)
+    with preserve(snapshot_source, (session.expected_email or '').strip().casefold(), session.uid):
+        run(session, args.operation, evidence, getattr(args, 'program', None), restore_selection=False)
+    require(session.snapshot() == evidence['original'], 'Restored selection/progress differs from the original profile')
+    evidence['restored'] = True
 
 
 def main():
@@ -412,8 +435,7 @@ def main():
                 'Fixture operations require exactly one expected program_id')
         session = (AndroidSession(args.device, args.bundle) if args.platform == 'android'
                    else Session(args.device, args.bundle, args.allow_production_read))
-        run(session, args.operation, evidence,
-            args.program, args.recommendation, args.exchange, args.not_before_ms, args.content_route)
+        run_command(session, args, evidence)
         evidence['result'] = 'PASS'
     except Exception as failure:
         evidence['result'] = 'FAIL'

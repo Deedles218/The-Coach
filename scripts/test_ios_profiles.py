@@ -134,6 +134,27 @@ class IOSProfileTests(unittest.TestCase):
         self.assertFalse(any(argument.startswith("-Dios.app=") for argument in command))
         self.assertIn("-Dios.bundleId=com.vamapps.The-Coach", command)
 
+    def test_preprod_profiles_enable_account_snapshots_by_bundle_id(self):
+        for variant, suffix in (("male", ""), ("female", "-for-her")):
+            env = dict(ENV, IOS_APP_VARIANT=variant)
+            for stage in (None, runner.PROFILES["explore"]["gate"]):
+                with self.subTest(variant=variant, stage=stage):
+                    info = dict(INFO, CFBundleIdentifier="com.vamapps.preprod.The-Coach" + suffix)
+                    command = runner.command_for("explore", {}, env, info, "sim",
+                                                 Path("/results"), "commit", stage)
+                    self.assertIn("-Dcoach.qa.userdata.enabled=true", command)
+            info = dict(INFO, CFBundleIdentifier="com.vamapps.The-Coach" + suffix)
+            command = runner.command_for("explore", {}, env, info, "sim",
+                                         Path("/results"), "commit")
+            self.assertFalse(any(arg.startswith("-Dcoach.qa.userdata.enabled=") for arg in command))
+
+    def test_explicit_snapshot_override_takes_precedence_on_preprod(self):
+        info = dict(INFO, CFBundleIdentifier="com.vamapps.preprod.The-Coach")
+        command = runner.command_for("profile", {"coach.qa.userdata.enabled": "false"},
+                                     ENV, info, "sim", Path("/results"), "commit")
+        self.assertIn("-Dcoach.qa.userdata.enabled=false", command)
+        self.assertNotIn("-Dcoach.qa.userdata.enabled=true", command)
+
     def test_installed_profile_rejects_inherited_ios_app(self):
         with self.assertRaises(runner.PreflightError):
             runner.validate_profile("localization", {}, dict(ENV, IOS_APP="/device/app.ipa"), INFO)
@@ -251,6 +272,42 @@ class IOSProfileTests(unittest.TestCase):
                                        capture_output=True, text=True)
         self.assertEqual(2, result.returncode)
         self.assertIn("Broad package discovery", result.stderr)
+
+    def test_raw_simulator_launcher_enables_preprod_snapshots_before_caller_options(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tools = Path(folder)
+            app = tools / "Coach.app"
+            app.mkdir()
+            (app / "Info.plist").touch()
+            mocks = {
+                "plutil": 'case "$2" in\n'
+                          '  CFBundleIdentifier) echo "$FIXTURE_BUNDLE" ;;\n'
+                          '  DTPlatformName) echo iphonesimulator ;;\n'
+                          '  CFBundleSupportedPlatforms) echo iPhoneSimulator ;;\n'
+                          '  *) echo 123 ;;\nesac\n',
+                "xcrun": 'if [ "$2" = list ]; then echo "Coach ($IOS_SIMULATOR_UDID) (Booted)"; fi\n',
+                "mvn": 'printf "%s\\n" "$@"\n',
+            }
+            for name, content in mocks.items():
+                binary = tools / name
+                binary.write_text("#!/bin/sh\n" + content)
+                binary.chmod(0o755)
+            for bundle, expected in (
+                    ("com.vamapps.preprod.The-Coach", ["true", "false"]),
+                    ("com.vamapps.preprod.The-Coach-for-her", ["true", "false"]),
+                    ("com.vamapps.The-Coach", ["false"])):
+                with self.subTest(bundle=bundle):
+                    env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"],
+                               IOS_SIMULATOR_APP=str(app), IOS_SIMULATOR_UDID="fixture-device",
+                               FIXTURE_BUNDLE=bundle)
+                    result = runner.subprocess.run(
+                        ["bash", str(runner.ROOT / "ci-scripts/run-ios-simulator.sh"),
+                         "-Dtest=tests.CoachProfileTests", "-Dcoach.qa.userdata.enabled=false"],
+                        env=env, capture_output=True, text=True)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    actual = [arg.split("=", 1)[1] for arg in result.stdout.splitlines()
+                              if arg.startswith("-Dcoach.qa.userdata.enabled=")]
+                    self.assertEqual(expected, actual)
 
     def test_existing_suite_keeps_maven_options_and_variant_account_selection(self):
         with tempfile.TemporaryDirectory() as folder:

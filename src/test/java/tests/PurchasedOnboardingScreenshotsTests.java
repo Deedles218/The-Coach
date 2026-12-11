@@ -69,6 +69,7 @@ public class PurchasedOnboardingScreenshotsTests extends IOSPreprodTestCase {
         login.typeSecurityCode(code);
         login.waitForElementNotVisible("id:ENTER SECURITY CODE", "OTP did not authorize the purchased account", 30);
         login.waitForElementNotVisible("id:auth_loading", "Authorization is still loading", 30);
+        savePurchasedProfile();
         Files.createDirectories(output());
         Files.write(output().resolve("01-after-login.png"), ((TakesScreenshot)driver).getScreenshotAs(OutputType.BYTES));
         Files.write(output().resolve("01-after-login.xml"), TestData.sanitizeSensitiveData(driver.getPageSource()).getBytes(StandardCharsets.UTF_8));
@@ -121,6 +122,7 @@ public class PurchasedOnboardingScreenshotsTests extends IOSPreprodTestCase {
         try {
             IOSPurchasedOnboardingPageObject screen = new IOSPurchasedOnboardingPageObject(driver);
             screen.waitForEntry();
+            savePurchasedProfile();
             shot("10-onboarding-entry");
             screen.openRecommendation();
             String title = System.getProperty("coach.purchaseOnboarding.title");
@@ -175,6 +177,11 @@ public class PurchasedOnboardingScreenshotsTests extends IOSPreprodTestCase {
         } finally {
             Files.write(output().resolve("result.json"), new Json().toJson(result).getBytes(StandardCharsets.UTF_8));
         }
+    }
+
+    private void savePurchasedProfile() {
+        saveAccountUserData(System.getenv("COACH_EXISTING_PROGRESS_EMAIL"),
+                System.getenv("COACH_PROGRAM_SELECTION_UID"));
     }
 
     @SuppressWarnings("unchecked")

@@ -125,6 +125,9 @@ public class MarketingProgramTests extends CoreTestCase {
     protected void cleanupSessionForNextTest() {
         // Never log out a profile that the app opened unexpectedly. The
         // prepared persistence fixture and new-user journey own their state.
-        if (verifiedLinkAccount) coach.ensureLoggedOutOnStartScreen();
+        if (verifiedLinkAccount) {
+            restoreAccountUserData();
+            coach.ensureLoggedOutOnStartScreen();
+        }
     }
 }
