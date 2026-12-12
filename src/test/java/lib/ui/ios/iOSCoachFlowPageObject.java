@@ -45,6 +45,12 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
             + " and contains(@name,'WITH A SPECIAL OFFER')]";
     private static final int LAST_LOGIN_WALKTHROUGH_PAGE = 5;
     private static final String LESSON_FEEDBACK_TITLE = "id:How would you rate the lesson?";
+    static final String OPTIONAL_FEEDBACK_SURVEY =
+            "xpath://XCUIElementTypeOther[XCUIElementTypeStaticText[@name='Got a minute?' and @visible='true']"
+                    + " and XCUIElementTypeButton[@name='SHARE FEEDBACK' and @visible='true']]";
+    private static final String OPTIONAL_FEEDBACK_CLOSE = OPTIONAL_FEEDBACK_SURVEY
+            + "/XCUIElementTypeButton[@visible='true' and @enabled='true'"
+            + " and normalize-space(@name)='' and normalize-space(@label)='']";
     public static final String PARTNER_PROMO_TITLE =
             "xpath://XCUIElementTypeStaticText[@name='Get an access for your partner'"
                     + " or @name='More pleasure for both of you']";
@@ -285,6 +291,14 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
                 + org.openqa.selenium.support.ui.Quotes.escape(nickname) + "]";
     }
 
+    @Step("Sign out the newly linked iOS profile before reinstall")
+    public void logOutNewUserBeforeReinstall() {
+        openProfile();
+        // Dragging from a profile row can open Personalization on this layout.
+        revealProfileItem(TEST_ID_PROFILE_LOGOUT, LOG_OUT_BUTTON);
+        logOut();
+    }
+
     @Override
     public void logOut() {
         // mobile: swipe can target the tabs instead of this native collection.
@@ -352,6 +366,7 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
         // A cold simulator launch can render the subscription error after the
         // first optional-popup check. Wait for an actionable entry surface.
         createWait(30).withMessage("No actionable screen after launching Coach").until(ignored -> {
+            closeOptionalFeedbackSurveyIfPresent();
             closeLessonFeedbackIfPresent();
             closeLoginWalkthroughIfPresent();
             Assert.assertFalse("iOS startup is blocked by an anonymous-account network error; check network access",
@@ -646,6 +661,7 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
     }
 
     private void closeStartupPromptsIfPresent() {
+        closeOptionalFeedbackSurveyIfPresent();
         if (isElementVisible(NOTIFICATION_PROMPT_TITLE)) closeNotificationPromptIfPresent();
         if (isElementVisible(PDF_GUIDE_UPSELL_TITLE)) closePdfGuideUpsellIfPresent();
     }
@@ -712,6 +728,7 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
     }
 
     private void closeProgramScreensIfPresent() {
+        closeOptionalFeedbackSurveyIfPresent();
         closeLoginWalkthroughIfPresent();
         closeLessonFeedbackIfPresent();
         closeProfileBrowserIfPresent();
@@ -744,6 +761,17 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
             waitForElementAndClick("id:CloseRoundBlack", "Cannot leave program detail", 5);
             waitForElementPresent("id:Today", "Main tabs did not reappear", 10);
         }
+    }
+
+    @Step("Dismiss the optional iOS feedback survey")
+    boolean closeOptionalFeedbackSurveyIfPresent() {
+        if (!isElementVisible(OPTIONAL_FEEDBACK_SURVEY)) return false;
+        Assert.assertEquals("Expected one close control inside the feedback survey", 1,
+                driver.findElements(getLocatorByString(OPTIONAL_FEEDBACK_CLOSE)).size());
+        tapHittableControl(new String[]{OPTIONAL_FEEDBACK_CLOSE},
+                "Feedback survey close is not hittable", 10);
+        waitForElementNotVisible(OPTIONAL_FEEDBACK_SURVEY, "Feedback survey remained open", 10);
+        return true;
     }
 
     @Step("Close completed lesson feedback before session recovery")

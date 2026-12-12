@@ -16,8 +16,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Observes the Today loading skeleton used by the current iOS preprod layout.
- * The title and module placeholders were verified in recorded 390 x 848 frames.
+ * Observes the Today loading skeleton in iOS Today.
+ * The title and module placeholders were verified in 390 x 848 and 390 x 844 frames.
  * Coordinates scale with the viewport; this is a rendered skeleton oracle, not a spinner detector.
  */
 public final class SimulatorProgramLoadingEvidence {
@@ -31,7 +31,7 @@ public final class SimulatorProgramLoadingEvidence {
         Assert.assertTrue("Loading observation needs before, loading and after frames", frames.length >= 3);
         List<FrameState> states = new ArrayList<>();
         StringBuilder detections = new StringBuilder("Today skeleton: paired title/module placeholders; "
-                + "positions scale from the verified iOS 390x848 viewport.\n");
+                + "verified iOS 390x848 and 390x844 layouts.\n");
         int firstSkeleton = -1, lastSkeleton = -1;
         for (int index = 0; index < frames.length; index++) {
             BufferedImage frame = ImageIO.read(frames[index]);
@@ -75,11 +75,14 @@ public final class SimulatorProgramLoadingEvidence {
 
     private static FrameObservation inspect(BufferedImage frame) {
         Assert.assertTrue("Loading evidence needs a portrait phone viewport", frame.getHeight() > frame.getWidth());
-        Region title = sample(frame, 22, 73, 70, 87);
-        Region titleBackground = sample(frame, 4, 73, 12, 87);
-        Region module = sample(frame, 24, 139, 367, 214);
-        Region moduleLeft = sample(frame, 4, 139, 12, 214);
-        Region moduleRight = sample(frame, 378, 139, 386, 214);
+        // In the 390x844 recording the header and module start 16 pt higher.
+        // Select one geometry from the viewport, independently of the frame contents.
+        int offset = Math.round(frame.getHeight() * 390.0 / frame.getWidth()) == 844 ? -16 : 0;
+        Region title = sample(frame, 22, 73 + offset, 70, 87 + offset);
+        Region titleBackground = sample(frame, 4, 73 + offset, 12, 87 + offset);
+        Region module = sample(frame, 24, 139 + offset, 367, 214 + offset);
+        Region moduleLeft = sample(frame, 4, 139 + offset, 12, 214 + offset);
+        Region moduleRight = sample(frame, 378, 139 + offset, 386, 214 + offset);
         double titleContrast = titleBackground.median - title.median;
         double leftContrast = moduleLeft.median - module.median;
         double rightContrast = moduleRight.median - module.median;

@@ -113,15 +113,17 @@ public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
         // The checkmark is a separate accessibility element on the observed iOS builds.
         createWait(10).ignoring(StaleElementReferenceException.class)
                 .withMessage("My Programs must show one active checkmark on the row for " + program)
-                .until(ignored -> {
-                    List<Rectangle> marks = driver.findElements(getLocatorByString(ACTIVE_MARK)).stream()
-                            .map(WebElement::getRect).filter(rect -> rect.y > headerY).collect(Collectors.toList());
-                    if (marks.size() != 1) return false;
-                    Rectangle mark = marks.get(0);
-                    return driver.findElements(visibleTitles).stream().map(WebElement::getRect)
-                            .anyMatch(rect -> rect.y > headerY
-                                    && rect.y < mark.y + mark.height && mark.y < rect.y + rect.height);
-                });
+                .until(ignored -> hasActiveProgramMark(visibleTitles, headerY));
+    }
+
+    private boolean hasActiveProgramMark(By visibleTitles, int headerY) {
+        List<Rectangle> marks = driver.findElements(getLocatorByString(ACTIVE_MARK)).stream()
+                .map(WebElement::getRect).filter(rect -> rect.y > headerY).collect(Collectors.toList());
+        if (marks.size() != 1) return false;
+        Rectangle mark = marks.get(0);
+        return driver.findElements(visibleTitles).stream().map(WebElement::getRect)
+                .anyMatch(rect -> rect.y > headerY
+                        && rect.y < mark.y + mark.height && mark.y < rect.y + rect.height);
     }
 
     @Step("Compare My Programs roles, active mark and displayed stages with the server")
@@ -175,12 +177,18 @@ public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
         for (int attempt = 0; attempt < 12 && !isElementVisible(row); attempt++) {
             scrollRows(sheet, list.y, list.y + list.height, true);
         }
-        waitForElementAndClick(row, "Saved program is not visible in My Programs: " + title, 10);
+        int headerY = waitForElementVisible(SELECTOR_TITLE, "My Programs is not open", 10).getRect().y;
+        if (hasActiveProgramMark(getLocatorByString(row + "[@visible='true']"), headerY)) {
+            // Tapping the already active row leaves the sheet open.
+            closeProgramSelector();
+        } else {
+            waitForElementAndClick(row, "Saved program is not visible in My Programs: " + title, 10);
+        }
         ProgramSwitchFeaturePageObject tutorial = new ProgramSwitchFeaturePageObject(driver);
         createWait(20).withMessage("My Programs did not switch Today to " + title).until(ignored -> {
             if (tutorial.isConfirmationVisible()) tutorial.confirmSwitch();
             tutorial.dismissProgramTooltipsIfPresent();
-            return !isOpen() && isElementVisible(ACTIVE_PROGRAM_TITLE)
+            return !isOpen() && (isElementVisible(ACTIVE_PROGRAM_TITLE) || isElementVisible(TEST_ID_ACTIVE_PROGRAM))
                     && title.equalsIgnoreCase(getActiveProgramName());
         });
     }
@@ -192,9 +200,14 @@ public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
         return new iOSProgramListReader(driver).collect(titles, PROGRAM_LIST, false);
     }
 
-    public void chooseSavedProgram(String title, boolean confirmationExpected) {
+    /** Leave the confirmation untouched for scenarios that exercise Cancel. */
+    public void tapSavedProgram(String title) {
         String row = PROGRAM_LIST + "//XCUIElementTypeStaticText[@name=" + Quotes.escape(title) + "]";
         waitForElementAndClick(row, "Saved program is not visible in My Programs", 10);
+    }
+
+    public void chooseSavedProgram(String title, boolean confirmationExpected) {
+        tapSavedProgram(title);
         ProgramSwitchFeaturePageObject tutorial = new ProgramSwitchFeaturePageObject(driver);
         if (confirmationExpected) {
             tutorial.waitForConfirmation();
