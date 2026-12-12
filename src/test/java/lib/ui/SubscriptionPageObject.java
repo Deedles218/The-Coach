@@ -21,8 +21,13 @@ public abstract class SubscriptionPageObject extends MainPageObject {
         BOTTOM
     }
 
-    public SubscriptionPageObject(RemoteWebDriver driver) {
+    private final String paywallMarker;
+    private final String restoreButton;
+
+    protected SubscriptionPageObject(RemoteWebDriver driver, String paywallMarker, String restoreButton) {
         super(driver);
+        this.paywallMarker = paywallMarker;
+        this.restoreButton = restoreButton;
     }
 
     @Step("Verify subscription paywall is fully loaded")
@@ -54,6 +59,32 @@ public abstract class SubscriptionPageObject extends MainPageObject {
 
     @Step("Tap Restore and verify an explicit result")
     public abstract void tapRestoreAndAssertResult();
+
+    protected void tapRestore() {
+        waitForElementAndClick(restoreButton, "Cannot tap Restore", 15);
+    }
+
+    @Step("Restore an active store subscription")
+    public void restoreActiveSubscription() {
+        assertRestoreButtonIsAvailable();
+        tapRestore();
+        createWait(35).withMessage("Active Restore did not leave the original subscription paywall")
+                .until(ignored -> !isElementVisible(paywallMarker) && !isElementVisible(restoreButton));
+    }
+
+    @Step("Restore an expired store subscription and verify its message")
+    public void restoreExpiredSubscription(String expectedMessage) {
+        assertRestoreButtonIsAvailable();
+        String message = restoreMessageLocator(expectedMessage);
+        Assert.assertFalse("Expiry message was already visible before Restore", isElementVisible(message));
+        tapRestore();
+        waitForElementVisible(message, "Restore did not show the expected expiry message: " + expectedMessage, 35);
+        dismissRestoreMessageIfPresent(expectedMessage);
+    }
+
+    protected abstract String restoreMessageLocator(String text);
+
+    protected abstract void dismissRestoreMessageIfPresent(String text);
 
     /** Compatibility wrappers for the pre-existing StoreKit suite. */
     public void openSelectedSubscriptionPeriod() {

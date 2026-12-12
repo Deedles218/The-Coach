@@ -27,7 +27,15 @@ public class AndroidPurchaseTests extends AndroidTestCase {
         new AndroidOnboardingPageObject(driver).closePaywallsAndPopups();
         new AndroidCoachFlowPageObject(driver).assertAuthorizedDashboardIsDisplayed();
     }
-    @Test @Issue("COA-872") public void testRestorePurchasesReturnsExplicitResult() {
-        AndroidSubscriptionPageObject page=paywall();page.assertRestoreButtonIsAvailable();page.tapRestoreAndAssertResult();
+    @Test @Issue("COA-872")
+    @io.qameta.allure.junit4.DisplayName("COA-872 Restore of an active Google Play subscription opens the paid lesson")
+    public void testRestorePurchasesReturnsExplicitResult() throws Exception {
+        RestorePurchasesScenario.verify(driver, this::paywall, RestorePurchasesScenario.History.ACTIVE);
+    }
+
+    @Test @Issue("COA-872")
+    @io.qameta.allure.junit4.DisplayName("COA-872 Expired Google Play subscription shows the expiry message and blocks the paid lesson")
+    public void testExpiredRestoreBlocksPaidLesson() throws Exception {
+        RestorePurchasesScenario.verify(driver, this::paywall, RestorePurchasesScenario.History.EXPIRED);
     }
 }
