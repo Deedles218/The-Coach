@@ -623,7 +623,11 @@ public abstract class BookmarksPageObject extends MainPageObject {
     }
 
     private void assertContentTitleVisible(String title) {
-        waitForElementPresent(exactText(title), "Wrong bookmarked content opened: " + title, 10);
+        waitForElementPresent(openedContentTitleFor(title), "Wrong bookmarked content opened: " + title, 10);
+    }
+
+    protected String openedContentTitleFor(String title) {
+        return exactText(title);
     }
 
     public void finishFromBookmarks() {

@@ -27,11 +27,29 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
         if (isElementVisible(CARDS) || isElementVisible(IOSMyProgramsPageObject.SELECTOR_TITLE)) closeProgramSelector();
     }
 
+    /** Tooltip OK can open the selector. Only read the Today title once it is exposed. */
+    public void returnToTodayAfterProgramOverlay() {
+        createWait(15).withMessage("Today header did not return after the program overlay").until(ignored -> {
+            if (isElementVisible(IOSMyProgramsPageObject.SELECTOR_TITLE)) {
+                closeProgramSelector();
+                return false;
+            }
+            // Individual cards can outlive the sheet during the automatic dismissal.
+            if (isElementVisible(COLLECTION)) {
+                swipeSelectorDown();
+                return false;
+            }
+            return !isElementVisible(CARDS)
+                    && (isElementVisible(ACTIVE_PROGRAM_TITLE) || isElementVisible(TEST_ID_ACTIVE_PROGRAM));
+        });
+    }
+
     /** Scroll only inside the observed selector collection to a fixture title. */
     public void selectProgram(String title) {
         Assert.assertTrue("Only the reviewed selector fixture pair may be changed",
                 "Last Longer".equals(title) || "Keep It Hard".equals(title));
         selectExactProgram(title);
+        finishProgramSwitch(title);
     }
 
     /** Explicit customization-account navigation; never changes days or completes cards. */
@@ -81,20 +99,24 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
         if (!title.equalsIgnoreCase(getActiveProgramName())) {
             openProgramSelector();
             selectExactProgram(title);
-            createWait(20).withMessage("Fixture program did not become active: " + title).until(ignored -> {
-                if (isElementVisible("id:Switch program")) {
-                    waitForElementAndClick("id:Switch program", "Cannot confirm the fixture program switch", 5);
-                    return false;
-                }
-                if (isElementVisible("id:To switch back, tap here")) {
-                    waitForElementAndClick("id:OK", "Cannot close the program-switch hint", 5);
-                    return false;
-                }
-                return isElementVisible(ACTIVE_PROGRAM_TITLE)
-                        && title.equalsIgnoreCase(getActiveProgramName());
-            });
+            finishProgramSwitch(title);
         }
         waitForSelectedProgram(title);
+    }
+
+    private void finishProgramSwitch(String title) {
+        createWait(20).withMessage("Fixture program did not become active: " + title).until(ignored -> {
+            if (isElementVisible("id:Switch program")) {
+                waitForElementAndClick("id:Switch program", "Cannot confirm the fixture program switch", 5);
+                return false;
+            }
+            if (isElementVisible("id:To switch back, tap here")) {
+                waitForElementAndClick("id:OK", "Cannot close the program-switch hint", 5);
+                return false;
+            }
+            return isElementVisible(ACTIVE_PROGRAM_TITLE)
+                    && title.equalsIgnoreCase(getActiveProgramName());
+        });
     }
 
     public void waitForSelectedProgram(String title) {
@@ -114,9 +136,13 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
         Assert.assertNotNull("Destination has no module title", module);
         new WebDriverWait(driver, Duration.ofSeconds(15)).withMessage("Today module does not match selected program: " + module)
                 .until(ignored -> visibleText().contains(normalize(module)));
-        String stage = "Stage " + ((Number)metadata.get("module_current_day")).intValue()
+        String modulePosition = ((Number)metadata.get("module_current_day")).intValue()
                 + " of " + ((Number)metadata.get("module_total_days")).intValue();
-        Assert.assertEquals("Today stage does not match destination module", stage, getCurrentDayLabel());
+        String counter = getCurrentDayLabel();
+        // The iOS module counter can be labelled Day or Stage. Its position and
+        // total still come from the verified destination module response.
+        Assert.assertTrue("Today counter does not match destination module " + modulePosition + ": " + counter,
+                counter.equals("Day " + modulePosition) || counter.equals("Stage " + modulePosition));
         Set<String> required = new LinkedHashSet<String>();
         for (Map<String,Object> question : (List<Map<String,Object>>)content.get("questions")) {
             if (((String)question.get("id")).startsWith("lesson_")) required.add(normalize((String)question.get("headline")));
@@ -130,7 +156,7 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
             for (; swipes < 5; swipes++) {
                 observed.addAll(visibleText());
                 if (observed.containsAll(required)) {
-                    Allure.addAttachment("Verified selected Today content", module + "; " + stage + "; lessons: " + required);
+                    Allure.addAttachment("Verified selected Today content", module + "; " + counter + "; lessons: " + required);
                     return;
                 }
                 mobileSwipeUp();

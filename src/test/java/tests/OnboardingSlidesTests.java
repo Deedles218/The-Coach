@@ -8,6 +8,8 @@ import lib.ui.CoachFlowPageObject;
 import lib.ui.factories.CoachFlowPageObjectFactory;
 import lib.ui.OnboardingPageObject;
 import lib.ui.OnboardingSlidesPageObject;
+import lib.ui.ios.IOSEmailReleasePageObject;
+import lib.ui.ios.iOSOnboardingPageObject;
 import lib.ui.factories.OnboardingPageObjectFactory;
 import lib.ui.factories.OnboardingSlidesPageObjectFactory;
 import org.junit.Assert;
@@ -21,6 +23,8 @@ import java.util.List;
 @Epic("Product onboarding")
 @Feature("COA-9145 / COA-9604")
 public class OnboardingSlidesTests extends CoreTestCase {
+    @org.junit.Rule public final IOSNewUserEmail email = new IOSNewUserEmail();
+
     @Test
     @Issues({@Issue("COA-9428"), @Issue("COA-9427"), @Issue("COA-9429"),
             @Issue("COA-9430"), @Issue("COA-9432"), @Issue("COA-9604")})
@@ -62,6 +66,9 @@ public class OnboardingSlidesTests extends CoreTestCase {
                 slides.assertSlide(page);
                 slides.tapButton(page);
                 if (page < slides.count()) slides.assertSlide(page + 1);
+            }
+            if (IOSNewUserEmail.supported()) {
+                email.continueToToday(new IOSEmailReleasePageObject(driver, "en", (iOSOnboardingPageObject) onboarding));
             }
             onboarding.waitForToday();
             slides.assertAbsent();

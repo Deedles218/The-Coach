@@ -141,6 +141,35 @@ public class IOSProgramSelectionFlowUnitTests {
         Assert.assertEquals(0, driver.emailActions);
     }
 
+    @Test public void switchFixtureSavesOnlyItsTargetBeforeTheEmailRequest() {
+        FlowDriver driver = new FlowDriver();
+        driver.intro = true;
+        lib.ui.ios.IOSEmailReleasePageObject screen = emailPage(driver);
+        screen.finishNewUserOnboarding(Collections.singletonList("Program B"));
+        Assert.assertEquals(Collections.singleton("Program B"), driver.selected);
+        Assert.assertTrue(screen.needsNewUserEmail());
+        Assert.assertEquals(0, driver.emailActions);
+    }
+
+    @Test public void himNewUserAcknowledgesTheProgramIntroductionBeforeMandatoryEmail() {
+        String previousBundle = System.getProperty("ios.bundleId");
+        try {
+            System.setProperty("ios.bundleId", "com.vamapps.The-Coach");
+            FlowDriver driver = new FlowDriver();
+            driver.intro = true;
+            driver.introductionAfterSummary = true;
+            lib.ui.ios.IOSEmailReleasePageObject email = emailPage(driver);
+            email.finishNewUserOnboarding();
+            Assert.assertEquals(1, driver.acceptedMains);
+            Assert.assertEquals(2, driver.programIntroductionAcknowledgements);
+            email.assertStage(lib.EmailEnforcementFixture.Stage.N);
+            Assert.assertEquals(0, driver.emailActions);
+        } finally {
+            if (previousBundle == null) System.clearProperty("ios.bundleId");
+            else System.setProperty("ios.bundleId", previousBundle);
+        }
+    }
+
     @Test public void newUserEmailPreparationCanResumeTheReadyRecommendation() {
         FlowDriver driver = new FlowDriver();
         driver.recommendation = true;
@@ -204,6 +233,30 @@ public class IOSProgramSelectionFlowUnitTests {
         driver.email = true;
         emailPage(driver).finishNewUserOnboarding();
         Assert.assertEquals(0, driver.acceptedMains);
+        Assert.assertEquals(0, driver.emailActions);
+        Assert.assertTrue(driver.email);
+    }
+
+    @Test public void newUserWithNoEmailPromptDoesNotNeedAMailbox() {
+        FlowDriver driver = new FlowDriver();
+        driver.legacyDaily = true;
+        Assert.assertFalse(emailPage(driver).needsNewUserEmail());
+        Assert.assertEquals(0, driver.emailActions);
+    }
+
+    @Test public void optionalEmailClosesOnlyWithItsCross() {
+        FlowDriver driver = new FlowDriver();
+        driver.email = true;
+        driver.emailCross = true;
+        Assert.assertFalse(emailPage(driver).needsNewUserEmail());
+        Assert.assertEquals(1, driver.emailActions);
+        Assert.assertTrue(driver.legacyDaily);
+    }
+
+    @Test public void mandatoryEmailCannotBeSkippedOrMistakenForToday() {
+        FlowDriver driver = new FlowDriver();
+        driver.email = true;
+        Assert.assertTrue(emailPage(driver).needsNewUserEmail());
         Assert.assertEquals(0, driver.emailActions);
         Assert.assertTrue(driver.email);
     }
@@ -324,7 +377,10 @@ public class IOSProgramSelectionFlowUnitTests {
     private static final class FlowDriver extends RemoteWebDriver {
         final Set<String> selected = new LinkedHashSet<>();
         boolean welcome, intro, recommendation, interstitial, email, legacyDaily, duplicateRecommendation;
+        boolean emailCross;
         boolean notification, notificationAfterSummary;
+        boolean programIntroduction, introductionAfterSummary;
+        int programIntroductionAcknowledgements;
         boolean tourAfterNotification, discoveryTour, myPrograms;
         int acceptedMains, emailActions;
         int notificationCloses;
@@ -336,6 +392,10 @@ public class IOSProgramSelectionFlowUnitTests {
         String savedWith;
         String informationAction;
         boolean informationActionVisible = true;
+
+        @Override public String getPageSource() {
+            return programIntroductionAcknowledgements + ":" + tourAcknowledgements;
+        }
 
         @Override public Object executeScript(String script, Object... args) {
             Assert.assertTrue("Only the observed My Programs sheet may be dismissed", myPrograms);
@@ -374,6 +434,13 @@ public class IOSProgramSelectionFlowUnitTests {
             } else if (interstitial) {
                 xml.append(node("XCUIElementTypeStaticText", "Your main journey is set: Main", true))
                         .append(node("XCUIElementTypeButton", "CHOOSE ADDITIONAL JOURNEYS", true));
+            } else if (programIntroduction) {
+                xml.append("<XCUIElementTypeOther>")
+                        .append(node("XCUIElementTypeStaticText", programIntroductionAcknowledgements == 0
+                                ? "Introducing your main program: Main" : "Here&apos;s how your Daily Plan works", true))
+                        .append("<XCUIElementTypePageIndicator/>")
+                        .append(node("XCUIElementTypeButton", "GOT IT", true))
+                        .append("</XCUIElementTypeOther>");
             } else if (notification) {
                 xml.append("<XCUIElementTypeOther>")
                         .append(node("XCUIElementTypeButton", "", true))
@@ -387,6 +454,7 @@ public class IOSProgramSelectionFlowUnitTests {
                 xml.append(node("XCUIElementTypeButton", "Sheet Grabber", true))
                         .append(node("XCUIElementTypeStaticText", "My programs", true));
             } else if (email) {
+                if (emailCross) xml.append(node("XCUIElementTypeButton", "CloseRoundBlack", true));
                 xml.append(node("XCUIElementTypeStaticText", "Enter your email to sync your progress", true))
                         .append(node("XCUIElementTypeTextField", "example@mail.com", true))
                         .append(node("XCUIElementTypeButton", "CONTINUE", false));
@@ -471,8 +539,13 @@ public class IOSProgramSelectionFlowUnitTests {
                                 interstitial = false;
                             } else if (summary && name.equals("GO TO MY DAILY PLAN")) {
                                 summary = false;
-                                notification = notificationAfterSummary;
-                                email = !notification;
+                                programIntroduction = introductionAfterSummary;
+                                notification = notificationAfterSummary && !programIntroduction;
+                                email = !notification && !programIntroduction;
+                            } else if (programIntroduction && name.equals("GOT IT")) {
+                                programIntroductionAcknowledgements++;
+                                programIntroduction = programIntroductionAcknowledgements < 2;
+                                email = !programIntroduction;
                             } else if (notification && name.isEmpty()) {
                                 notification = false;
                                 notificationCloses++;
@@ -482,6 +555,10 @@ public class IOSProgramSelectionFlowUnitTests {
                                 discoveryTour = false;
                                 tourAcknowledgements++;
                                 myPrograms = true;
+                            } else if (email && emailCross && name.equals("CloseRoundBlack")) {
+                                emailActions++;
+                                email = false;
+                                legacyDaily = true;
                             } else if (email) {
                                 emailActions++;
                                 Assert.fail("New-user preparation must preserve the email request");

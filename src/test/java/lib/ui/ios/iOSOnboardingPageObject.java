@@ -106,8 +106,9 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
         try {
             if (!notificationPermissionPromptIsVisible()) {
                 createWait(25).withMessage("Fresh iOS push journey opened neither Start, Main Journey nor the notification prompt")
-                        .until(ignored -> isElementVisible(START_BUTTON)
-                                || isFreshPushMainSelectionVisible() || notificationPermissionPromptIsVisible());
+                        .until(ignored -> !new iOSCoachFlowPageObject(driver).closeOptionalFeedbackSurveyIfPresent()
+                                && (isElementVisible(START_BUTTON)
+                                    || isFreshPushMainSelectionVisible() || notificationPermissionPromptIsVisible()));
                 if (!isFreshPushMainSelectionVisible() && !notificationPermissionPromptIsVisible()) {
                     completeNewUserJourneyToPaywall(lib.Platform.getInstance().getOnboardingGoal());
                 }
@@ -117,14 +118,7 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
                                     || isFreshPushMainSelectionVisible());
                             return notificationPermissionPromptIsVisible() || isFreshPushMainSelectionVisible();
                         });
-                if (isFreshPushMainSelectionVisible()) {
-                    IOSProgramSelectionPageObject selection = new IOSProgramSelectionPageObject(driver);
-                    String main = selection.showMyJourney();
-                    selection.acceptRecommendation(main);
-                    selection.selectOnly(java.util.Collections.emptyList());
-                    selection.openSummary();
-                    selection.start(main);
-                }
+                if (isFreshPushMainSelectionVisible()) startRecommendedJourney();
             }
             createWait(20).withMessage("iOS notification prompt did not appear during fresh onboarding")
                     .until(ignored -> {
@@ -134,6 +128,15 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
         } finally {
             preserveNotificationPermissionPrompt = false;
         }
+    }
+
+    private void startRecommendedJourney() {
+        IOSProgramSelectionPageObject selection = new IOSProgramSelectionPageObject(driver);
+        String main = selection.showMyJourney();
+        selection.acceptRecommendation(main);
+        selection.selectOnly(java.util.Collections.emptyList());
+        selection.openSummary();
+        selection.start(main);
     }
 
     private boolean isFreshPushMainSelectionVisible() {
@@ -148,11 +151,10 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
     @Override
     @Step("Verify iOS fresh TestFlight Start screen")
     public void assertFreshStartIsDisplayed() {
-        waitForElementPresent(
-                START_BUTTON,
-                "iOS is not on the fresh new-user Start screen. Reinstall The Coach from TestFlight before this test.",
-                25
-        );
+        iOSCoachFlowPageObject coach = new iOSCoachFlowPageObject(driver);
+        createWait(25).withMessage(
+                "iOS is not on the fresh new-user Start screen. Reinstall The Coach from TestFlight before this test."
+        ).until(ignored -> !coach.closeOptionalFeedbackSurveyIfPresent() && isElementVisible(START_BUTTON));
     }
 
     public boolean isGoalSelectionDisplayed() {
@@ -478,9 +480,26 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
         return closePaywallsAndPopupsUntil(() -> false);
     }
 
+    @Override
+    protected int finishNewUserJourneyToToday() {
+        if (!"com.vamapps.The-Coach".equals(lib.Platform.getInstance().getIOSBundleId())) {
+            return super.finishNewUserJourneyToToday();
+        }
+        int closed = new IOSEmailReleasePageObject(driver, "en", this).finishNewUserOnboarding();
+        waitForToday();
+        return closed;
+    }
+
     @Step("Close paywalls without consuming the first product onboarding slide")
     public int closePaywallsBeforeSlides(String firstSlideHeader) {
-        int closed = closePaywallsAndPopupsUntil(() -> isElementVisible("id:" + firstSlideHeader));
+        String firstSlide = "id:" + firstSlideHeader;
+        boolean nativeJourney = "com.vamapps.The-Coach".equals(lib.Platform.getInstance().getIOSBundleId());
+        int closed = closePaywallsAndPopupsUntil(() -> isElementVisible(firstSlide)
+                || (nativeJourney && isFreshPushMainSelectionVisible() && !isPaywallVisible()));
+        if (nativeJourney && !isElementVisible(firstSlide) && isFreshPushMainSelectionVisible() && !isPaywallVisible()) {
+            startRecommendedJourney();
+            closed += closePaywallsAndPopupsUntil(() -> isElementVisible(firstSlide));
+        }
         waitForElementPresent("id:" + firstSlideHeader,
                 "Product onboarding did not appear; verify first-visit state and active configuration", 30);
         return closed;
@@ -514,6 +533,7 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
             if (acceptSystemAlertIfPresent()) {
                 continue;
             }
+            if (new iOSCoachFlowPageObject(driver).closeOptionalFeedbackSurveyIfPresent()) continue;
             if (dismissOptionalEmailWarningIfPresent()) continue;
             if (notificationPermissionPromptIsVisible()) {
                 new iOSCoachFlowPageObject(driver).closeNotificationPromptIfPresent();
@@ -592,7 +612,13 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
     @Override
     @Step("Wait for iOS Today")
     public void waitForToday() {
+        waitForTodayOr(() -> false);
+    }
+
+    void waitForTodayOr(BooleanSupplier otherDestination) {
         createWait(30).withMessage("iOS Today tab did not open after onboarding").until(webDriver -> {
+            if (otherDestination.getAsBoolean()) return true;
+            if (new iOSCoachFlowPageObject(driver).closeOptionalFeedbackSurveyIfPresent()) return false;
             if (dismissOptionalEmailWarningIfPresent()) return false;
             new iOSCoachFlowPageObject(driver).closeContentPromoIfPresent();
             new iOSCoachFlowPageObject(driver).closePartnerPromoIfPresent();

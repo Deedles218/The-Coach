@@ -48,6 +48,19 @@ public class iOSBookmarksPageObject extends BookmarksPageObject {
     }
 
     @Override
+    protected String openedContentTitleFor(String title) {
+        String exact = super.openedContentTitleFor(title);
+        if (!"com.vamapps.The-Coach".equals(Platform.getInstance().getIOSBundleId())) return exact;
+
+        // Him can display the same lesson title in title case or sentence case.
+        String alphabet = ",'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz')";
+        String readerClose = CONTENT_CLOSE.substring("xpath:".length());
+        return exact + " | " + readerClose + "/preceding-sibling::XCUIElementTypeStaticText"
+                + "[@visible='true' and translate(@name" + alphabet
+                + "=translate(" + xpathLiteral(title) + alphabet + "]";
+    }
+
+    @Override
     protected String tooltipFor(String text) {
         return "xpath://XCUIElementTypeStaticText[@visible='true' and normalize-space(@name)="
                 + "normalize-space(" + xpathLiteral(text) + ")]";
