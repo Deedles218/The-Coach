@@ -28,6 +28,22 @@ public class ProgramLoadingEvidenceUnitTests {
         Assert.assertTrue(evidence.contains("frame-00003.png CONTENT"));
     }
 
+    private BufferedImage compact(BufferedImage source) {
+        BufferedImage frame = new BufferedImage(390, 844, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = frame.createGraphics();
+        g.drawImage(source, 0, -16, null);
+        g.dispose();
+        return frame;
+    }
+
+    @Test
+    public void compactHeaderStillNeedsBothPlaceholdersAndLoadedContent() throws Exception {
+        SimulatorProgramLoadingEvidence.assertLoaderAppearedAndDisappeared(write(
+                compact(content(126)), compact(skeleton(126)), compact(content(253))));
+        reject("No paired Today", compact(content(126)), compact(content(126)), compact(content(253)));
+        reject("did not disappear", compact(content(126)), compact(skeleton(126)), compact(background(253)));
+    }
+
     @Test
     public void viewportScalingPreservesDetection() throws Exception {
         SimulatorProgramLoadingEvidence.assertLoaderAppearedAndDisappeared(write(
