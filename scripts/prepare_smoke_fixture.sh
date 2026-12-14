@@ -18,7 +18,7 @@ case "${COACH_FIXTURE_RESET_MODE}" in
       "${COACH_FIXTURE_ENVIRONMENT}" \
       "${COACH_DAILY_PLAN_FIXTURE_ID}" \
       "${COACH_KEGEL_FIXTURE_ID}" \
-      "${COACH_NO_PDF_ENTITLEMENT_FIXTURE_ID}"
+      "${COACH_NO_PDF_ENTITLEMENT_FIXTURE_ID:-}"
     ;;
   prebuilt)
     echo "Prebuilt Smoke fixture selected; no backend data was changed."

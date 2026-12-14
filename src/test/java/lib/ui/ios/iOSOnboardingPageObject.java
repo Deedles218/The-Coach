@@ -108,17 +108,17 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
                 createWait(25).withMessage("Fresh iOS push journey opened neither Start, Main Journey nor the notification prompt")
                         .until(ignored -> !new iOSCoachFlowPageObject(driver).closeOptionalFeedbackSurveyIfPresent()
                                 && (isElementVisible(START_BUTTON)
-                                    || isFreshPushMainSelectionVisible() || notificationPermissionPromptIsVisible()));
-                if (!isFreshPushMainSelectionVisible() && !notificationPermissionPromptIsVisible()) {
+                                    || isFreshMainSelectionVisible() || notificationPermissionPromptIsVisible()));
+                if (!isFreshMainSelectionVisible() && !notificationPermissionPromptIsVisible()) {
                     completeNewUserJourneyToPaywall(lib.Platform.getInstance().getOnboardingGoal());
                 }
                 createWait(25).withMessage("Fresh iOS push journey did not reach Main Journey or the notification prompt")
                         .until(ignored -> {
                             closePaywallsAndPopupsUntil(() -> notificationPermissionPromptIsVisible()
-                                    || isFreshPushMainSelectionVisible());
-                            return notificationPermissionPromptIsVisible() || isFreshPushMainSelectionVisible();
+                                    || isFreshMainSelectionVisible());
+                            return notificationPermissionPromptIsVisible() || isFreshMainSelectionVisible();
                         });
-                if (isFreshPushMainSelectionVisible()) startRecommendedJourney();
+                completeFreshMainSelectionIfPresent();
             }
             createWait(20).withMessage("iOS notification prompt did not appear during fresh onboarding")
                     .until(ignored -> {
@@ -130,16 +130,18 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
         }
     }
 
-    private void startRecommendedJourney() {
+    boolean completeFreshMainSelectionIfPresent() {
+        if (!isFreshMainSelectionVisible()) return false;
         IOSProgramSelectionPageObject selection = new IOSProgramSelectionPageObject(driver);
         String main = selection.showMyJourney();
         selection.acceptRecommendation(main);
         selection.selectOnly(java.util.Collections.emptyList());
         selection.openSummary();
         selection.start(main);
+        return true;
     }
 
-    private boolean isFreshPushMainSelectionVisible() {
+    private boolean isFreshMainSelectionVisible() {
         return isElementVisible("id:SHOW MY JOURNEY") || isElementVisible("id:SOUNDS GOOD");
     }
 
@@ -266,7 +268,7 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
                 completeAdditionalGoalsIfPresent();
                 continue;
             }
-            if (isPaywallVisible() || isElementVisible(TODAY_TAB) || isFreshPushMainSelectionVisible()
+            if (isPaywallVisible() || isElementVisible(TODAY_TAB) || isFreshMainSelectionVisible()
                     || isElementVisible(iOSCoachFlowPageObject.PARTNER_PROMO_TITLE)
                     || isElementVisible(iOSCoachFlowPageObject.CONTENT_PROMO_TITLE)) {
                 return;
@@ -294,7 +296,7 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
                 createWait(15).withMessage("iOS questionnaire has no actionable answer or destination")
                         .until(ignored -> notificationPermissionPromptIsVisible()
                                 || isElementVisible(WORKBOOK_CLOSE)
-                                || isPaywallVisible() || isElementVisible(TODAY_TAB) || isFreshPushMainSelectionVisible()
+                                || isPaywallVisible() || isElementVisible(TODAY_TAB) || isFreshMainSelectionVisible()
                                 || isElementVisible(iOSCoachFlowPageObject.PARTNER_PROMO_TITLE)
                                 || isElementVisible(iOSCoachFlowPageObject.CONTENT_PROMO_TITLE)
                                 || isElementVisible(GRAPHICAL_CLOSENESS_QUESTION)
@@ -495,9 +497,8 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
         String firstSlide = "id:" + firstSlideHeader;
         boolean nativeJourney = "com.vamapps.The-Coach".equals(lib.Platform.getInstance().getIOSBundleId());
         int closed = closePaywallsAndPopupsUntil(() -> isElementVisible(firstSlide)
-                || (nativeJourney && isFreshPushMainSelectionVisible() && !isPaywallVisible()));
-        if (nativeJourney && !isElementVisible(firstSlide) && isFreshPushMainSelectionVisible() && !isPaywallVisible()) {
-            startRecommendedJourney();
+                || (nativeJourney && isFreshMainSelectionVisible() && !isPaywallVisible()));
+        if (nativeJourney && !isElementVisible(firstSlide) && !isPaywallVisible() && completeFreshMainSelectionIfPresent()) {
             closed += closePaywallsAndPopupsUntil(() -> isElementVisible(firstSlide));
         }
         waitForElementPresent("id:" + firstSlideHeader,
@@ -651,7 +652,7 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
                 || isElementVisible(iOSCoachFlowPageObject.PARTNER_PROMO_TITLE)
                 || isElementVisible(iOSCoachFlowPageObject.CONTENT_PROMO_TITLE)
                 || isElementVisible(TODAY_TAB)
-                || isFreshPushMainSelectionVisible()
+                || isFreshMainSelectionVisible()
                 || isProgramPickerVisible()
                 || !driver.findElements(By.xpath("//XCUIElementTypeWebView[@visible='true']")).isEmpty()
                 || !driver.findElements(By.xpath(

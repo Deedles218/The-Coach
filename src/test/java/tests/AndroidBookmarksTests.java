@@ -198,9 +198,7 @@ public class AndroidBookmarksTests extends BookmarksTests {
             apps.activateApp(packageName);
             new AndroidPermissionPageObject(driver).dismissSystemNotificationPromptIfPresent();
             String today = "id:" + packageName + ":id/nav_graph_daily";
-            String introduction = "xpath://*[@resource-id='" + packageName + ":id/viewPager']"
-                    + "//*[@resource-id='" + packageName + ":id/tvHeader'"
-                    + " and starts-with(@text,'Introducing your main program:')]";
+            String introduction = AndroidCoachFlowPageObject.mainProgramIntroductionHeader(packageName);
             String journey = "xpath://*[@text=" + org.openqa.selenium.support.ui.Quotes.escape(
                     lib.ui.android.AndroidProgramSelectionPageObject.FIRST_INTERSTITIAL) + "]";
             coach.waitForFirstElementPresent(new String[]{today, introduction, journey},

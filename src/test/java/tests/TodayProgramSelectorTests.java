@@ -59,6 +59,7 @@ public class TodayProgramSelectorTests extends CoreTestCase {
         PreparedMobileProfile.verifyFromToday(CoachFlowPageObjectFactory.get(driver));
         today = new iOSProgramSelectorPageObject(driver);
         today.openTodayTab();
+        activeProgram = today.getActiveProgramName();
     }
 
     private void prepareProgramChange(String caseKey) throws Exception {
@@ -193,7 +194,7 @@ public class TodayProgramSelectorTests extends CoreTestCase {
     public void testCoa8230ProgramsScrollVertically() {
         prepareReadOnly();
         today.openProgramSelector();
-        today.assertProgramsScrollVertically();
+        today.assertProgramsScrollVertically(activeProgram);
         today.closeProgramSelector();
         today.assertDailyPlanDaySwitcherIsDisplayed();
     }
@@ -213,7 +214,7 @@ public class TodayProgramSelectorTests extends CoreTestCase {
         today.assertActiveProgramIsFirst(activeProgram);
         SimulatorModalMotion.assertOrangeOutline(((TakesScreenshot)driver).getScreenshotAs(OutputType.BYTES),
                 today.firstCardBounds(), driver.manage().window().getSize().width);
-        today.assertProgramsScrollVertically();
+        today.assertProgramsScrollVertically(activeProgram);
         // Reuse COA-8235's collection reader and membership oracle.
         today.closeProgramSelector();
         today.openProgramSelector();

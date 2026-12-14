@@ -1,5 +1,6 @@
 package tests;
 
+import lib.ui.ios.iOSCoachFlowPageObject;
 import lib.ui.ios.iOSOnboardingPageObject;
 import org.junit.Assert;
 import org.junit.Test;
@@ -11,6 +12,28 @@ import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathFactory;
 
 public class IOSQuestionnaireLocatorUnitTests {
+    private int invitationCloseButtons(String xml) throws Exception {
+        Object document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(
+                new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        return ((NodeList) XPathFactory.newInstance().newXPath().evaluate(
+                iOSCoachFlowPageObject.feedbackInvitationCloseLocator().substring(6),
+                document, XPathConstants.NODESET)).getLength();
+    }
+
+    @Test public void onlyTheUniqueCloseButtonInsideTheFeedbackInvitationIsSelected() throws Exception {
+        String close = "<XCUIElementTypeButton visible='true' enabled='true'/>";
+        String invitation = "<App>" + close + "<XCUIElementTypeOther>"
+                + "<XCUIElementTypeStaticText name='Got a minute?' visible='true'/>"
+                + "<XCUIElementTypeButton name='SHARE FEEDBACK' visible='true' enabled='true'/>"
+                + close + "</XCUIElementTypeOther></App>";
+        Assert.assertEquals(1, invitationCloseButtons(invitation));
+        Assert.assertEquals(0, invitationCloseButtons(invitation.replace("SHARE FEEDBACK", "CONTINUE")));
+        Assert.assertEquals(0, invitationCloseButtons(invitation.replace(close, close + close)));
+        Assert.assertEquals(0, invitationCloseButtons(invitation.replace(close, "")));
+        Assert.assertEquals(0, invitationCloseButtons(invitation.replace(close,
+                "<XCUIElementTypeButton label='Submit' visible='true' enabled='true'/>")));
+    }
+
     private int matches(boolean question, boolean scale, boolean visible) throws Exception {
         String xml = "<App><XCUIElementTypeWebView>"
                 + (question ? "<XCUIElementTypeStaticText name='How satisfied are you with your intimate life?'/>": "")

@@ -29,6 +29,29 @@ public class AndroidAuthenticationWaitUnitTests {
         Screen screen = new Screen(); screen.direct = true; screen.await();
         Assert.assertEquals(0, screen.closes);
     }
+    @Test public void workbookAfterOtpWaitsForCloseControlAndLeavesTheOfferForSetup() {
+        Screen screen = new Screen() {
+            @Override public boolean isElementPresent(String locator) {
+                if (locator.endsWith("/nav_graph_daily")) polls++;
+                return locator.endsWith("/tvEworkbook") || (locator.endsWith("/btnClose") && polls >= 2);
+            }
+        };
+        screen.await();
+        Assert.assertEquals(0, screen.closes);
+        Assert.assertEquals(2, screen.polls);
+    }
+    @Test public void gotItAloneDoesNotFinishOtpAndSetupKeepsTheProgramIntroduction() {
+        Screen screen = new Screen() {
+            @Override public boolean isElementPresent(String locator) {
+                if (locator.endsWith("/nav_graph_daily")) polls++;
+                return locator.endsWith("/btnGotIt") || (polls >= 2 && locator.contains("viewPager")
+                        && locator.contains("tvHeader") && locator.contains("Introducing your main program:"));
+            }
+        };
+        screen.await();
+        Assert.assertEquals(2, screen.polls);
+        Assert.assertEquals(0, screen.closes);
+    }
     @Test public void iosInitializationCannotReplaceTheNativeAndroidAuthContract() {
         Screen screen = new Screen();
         new lib.ui.ios.iOSCoachFlowPageObject(new RemoteWebDriver() { });

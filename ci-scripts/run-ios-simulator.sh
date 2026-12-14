@@ -102,7 +102,7 @@ maven_args=(
     "-Dios.udid=$simulator_udid"
 )
 case "$bundle_id" in
-    com.vamapps.preprod.The-Coach|com.vamapps.preprod.The-Coach-for-her)
+    com.vamapps.preprod.The-Coach|com.vamapps.preprod.The-Coach-for-her|com.vamapps.The-Coach|com.vamapps.The-Coach-for-her)
         maven_args+=("-Dcoach.qa.userdata.enabled=true")
         ;;
 esac

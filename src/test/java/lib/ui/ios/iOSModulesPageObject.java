@@ -1,5 +1,8 @@
 package lib.ui.ios;
 
+import lib.ModuleStage;
+import lib.Platform;
+import lib.RestoringTestAction;
 import lib.ui.ModulesPageObject;
 import lib.HeaderAppearanceEvidence;
 import io.qameta.allure.Allure;
@@ -17,11 +20,43 @@ public final class iOSModulesPageObject extends ModulesPageObject {
     private static final String HEADER = "//XCUIElementTypeOther[@name='DailyDaySwitcherView']";
 
     public iOSModulesPageObject(RemoteWebDriver driver) {
+        this(driver, usesModuleDays());
+    }
+
+    private iOSModulesPageObject(RemoteWebDriver driver, boolean days) {
         super(driver, "id:DailyDaySwitcherView",
                 "xpath:" + HEADER + "/XCUIElementTypeStaticText[starts-with(@name,'Module ')]",
                 "xpath:" + HEADER + "/XCUIElementTypeStaticText[starts-with(@name,'Stage ')]",
-                "xpath:" + HEADER + "/XCUIElementTypeStaticText[starts-with(@name,'Day ')]");
+                "xpath:" + HEADER + "/XCUIElementTypeStaticText[starts-with(@name,'Day ')]",
+                days);
         today = new iOSDailyPlanPageObject(driver);
+    }
+
+    static boolean usesModuleDays() {
+        return "com.vamapps.The-Coach".equals(Platform.getInstance().getIOSBundleId());
+    }
+
+    /** Only an older build can supply the Stage baseline for the move to Day. */
+    public static ModuleStage legacyStageBeforeUpdate(RemoteWebDriver driver, String previousLabel) {
+        if (!usesModuleDays() || !previousLabel.startsWith("Stage ")) return null;
+        return new iOSModulesPageObject(driver, false).position();
+    }
+
+    public boolean hasModuleHeader() {
+        return isElementVisible(MODULE);
+    }
+
+    /** Unfinished activities restrict the next module, not movement inside this one. */
+    public void assertNavigationWithinModule() throws Exception {
+        ModuleStage original = position();
+        RestoringTestAction.run(() -> {
+            for (int day = original.stage + 1; day <= original.total; day++) {
+                next();
+                waitForPosition(original.at(day));
+            }
+            next();
+            assertBlocked(original.at(original.total));
+        }, () -> restore(original));
     }
 
     @Override public void openTodayTab() {

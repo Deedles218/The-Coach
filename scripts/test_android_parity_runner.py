@@ -62,6 +62,45 @@ class AndroidParityRunnerTests(unittest.TestCase):
         self.assertEqual(record["email"], environment["COACH_COA9044_EMAIL"])
         self.assertEqual(record["otp"], environment["COACH_COA9044_OTP"])
 
+    def test_failed_run_archives_only_current_diagnostics_and_masks_the_log(self):
+        record = {"email": "fixture@example.invalid", "otp": "9472", "uid": "fixture-uid"}
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "target"
+            for name in ("appium-logs", "allure-results"):
+                (target / name).mkdir(parents=True)
+                (target / name / "previous").write_text("old")
+                runner.os.utime(target / name / "previous", (1, 1))
+
+            def launch(*args, **kwargs):
+                for name in ("appium-logs", "allure-results"):
+                    (target / name / "current").write_text("new")
+                return types.SimpleNamespace(stdout=["9472 fixture-uid fixture@example.invalid Bearer hidden HTTP 503\n"],
+                                             wait=lambda: 1)
+
+            with patch("sys.argv", ["runner", "--serial", "emulator-5554", "--suite", "safe"]), \
+                    patch.dict("os.environ", {}, clear=True), patch.object(runner, "ROOT", Path(folder)), \
+                    patch.object(runner, "keychain", return_value=json.dumps(record)), \
+                    patch.object(runner.subprocess, "check_output", return_value="16\n"), \
+                    patch.object(runner.subprocess, "Popen", side_effect=launch), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(1, runner.main())
+            archive, = target.glob("android-parity-*")
+            for name in ("appium-logs", "allure-results"):
+                self.assertEqual("new", (archive / name / "current").read_text())
+                self.assertFalse((archive / name / "previous").exists())
+            for text in (output.getvalue(), (archive / "run.log").read_text()):
+                self.assertIn("HTTP 503", text)
+                for value in ("9472", "fixture-uid", "example.invalid", "hidden"):
+                    self.assertNotIn(value, text)
+
+    def test_apk_hash_covers_multiple_blocks_and_partial_tail(self):
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / "fixture.apk"
+            content = b"a" * (2 * 1024 * 1024) + b"tail"
+            apk.write_bytes(content)
+            with patch.object(Path, "read_bytes", side_effect=AssertionError("Unbounded APK read")):
+                runner.require_reviewed_apk(None, apk, hashlib.sha256(content).hexdigest())
+
     def test_reviewed_apk_enables_snapshot_mode_for_profile_suite(self):
         record = {"email": "fixture@example.invalid", "otp": "0000"}
         process = types.SimpleNamespace(stdout=iter([]), wait=lambda: 0)
@@ -92,11 +131,11 @@ class AndroidParityRunnerTests(unittest.TestCase):
                     contextlib.redirect_stderr(io.StringIO()) as errors:
                 with self.assertRaises(SystemExit):
                     runner.main()
-            self.assertIn("differs from the reviewed preprod artifact", errors.getvalue())
+            self.assertIn("differs from the reviewed artifact", errors.getvalue())
             secrets.assert_not_called()
             device.assert_not_called()
 
-    def test_preprod_update_passes_both_verified_builds_to_account_evidence(self):
+    def test_update_passes_both_verified_builds_to_the_selected_backend(self):
         record = {"email": "fixture@example.invalid", "otp": "0000", "uid": "fixture-uid"}
         process = types.SimpleNamespace(stdout=iter([]), wait=lambda: 0)
         with tempfile.TemporaryDirectory() as folder:
@@ -108,20 +147,24 @@ class AndroidParityRunnerTests(unittest.TestCase):
                 "COACH_ANDROID_EVIDENCE_APK_SHA256": hashlib.sha256(old_apk.read_bytes()).hexdigest(),
                 "COACH_ANDROID_EVIDENCE_UPDATED_APK_SHA256": hashlib.sha256(new_apk.read_bytes()).hexdigest(),
             }
-            with patch("sys.argv", ["runner", "--serial", "emulator-5554", "--suite", "update",
-                                    "--old-apk", str(old_apk), "--new-apk", str(new_apk)]), \
-                    patch.dict("os.environ", digests, clear=True), \
-                    patch.object(runner, "ROOT", root), \
-                    patch.object(runner, "keychain", return_value=json.dumps(record)), \
-                    patch.object(runner.subprocess, "check_output", return_value="16\n"), \
-                    patch.object(runner.subprocess, "Popen", return_value=process) as launch, \
-                    contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(0, runner.main())
-            env = launch.call_args.kwargs["env"]
-            self.assertEqual("preprod", env["COACH_FIXTURE_ENVIRONMENT"])
-            self.assertEqual("com.vamapps.thecoach", env["COACH_ANDROID_EVIDENCE_PACKAGE"])
-            for key, digest in digests.items():
-                self.assertEqual(digest, env[key])
+            for expected, settings in (("preprod", {}), ("prod", {"COACH_FIXTURE_ENVIRONMENT": "prod"})):
+                with patch("sys.argv", ["runner", "--serial", "emulator-5554", "--suite", "update",
+                                        "--old-apk", str(old_apk), "--new-apk", str(new_apk)]), \
+                        patch.dict("os.environ", {**digests, **settings}, clear=True), \
+                        patch.object(runner, "ROOT", root / expected), \
+                        patch.object(runner, "keychain", return_value=json.dumps(record)), \
+                        patch.object(runner.subprocess, "check_output", return_value="16\n"), \
+                        patch.object(runner.subprocess, "Popen", return_value=process) as launch, \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(0, runner.main())
+                env = launch.call_args.kwargs["env"]
+                self.assertEqual(expected, env["COACH_FIXTURE_ENVIRONMENT"])
+                if expected == "preprod":
+                    self.assertEqual("com.vamapps.thecoach", env["COACH_ANDROID_EVIDENCE_PACKAGE"])
+                else:
+                    self.assertNotIn("COACH_ANDROID_EVIDENCE_PACKAGE", env)
+                for key, digest in digests.items():
+                    self.assertEqual(digest, env[key])
 
     def test_female_variant_selects_female_package_and_account_contract(self):
         record = {"email": "fixture@example.invalid", "otp": "0000", "variant": "female", "onboardingGoal": "Cultivate desire"}

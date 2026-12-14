@@ -7,6 +7,32 @@ import java.util.*;
 
 /** Offline checks prevent incomplete/mismatched language coverage from looking green. */
 public class LocalizationFixtureUnitTests {
+    @Test public void englishBootstrapRecognizesBothIosWelcomeControlsOnlyOnIos() {
+        String previous = System.getProperty("platform");
+        Set<String> visible = new HashSet<>();
+        class Entry extends LocalizationPageObject {
+            Entry() { super(null, new LocalizationFixture(complete())); }
+            @Override public boolean isElementVisible(String locator) { return visible.contains(locator); }
+            boolean ready() { return welcomeReadyForBootstrap(); }
+        }
+        try {
+            System.setProperty("platform", "ios");
+            Entry ios = new Entry();
+            visible.add(lib.ui.ios.iOSCoachFlowPageObject.WELCOME_LOGIN_BUTTON);
+            Assert.assertFalse(ios.ready());
+            visible.add(lib.ui.ios.iOSCoachFlowPageObject.WELCOME_START_BUTTON);
+            Assert.assertTrue(ios.ready());
+            System.setProperty("platform", "android");
+            Entry android = new Entry();
+            Assert.assertFalse(android.ready());
+            visible.add("id:" + lib.Platform.getInstance().getAndroidAppPackage() + ":id/btnLogin");
+            Assert.assertTrue(android.ready());
+        } finally {
+            if (previous == null) System.clearProperty("platform");
+            else System.setProperty("platform", previous);
+        }
+    }
+
     @Test public void buildMatricesMatchSupportedLanguages() {
         Assert.assertEquals(Arrays.asList("en", "fr", "de", "it", "es"), LocalizationFixture.supportedLocales("male"));
         Assert.assertEquals(Arrays.asList("en", "es", "fr"), LocalizationFixture.supportedLocales("female"));

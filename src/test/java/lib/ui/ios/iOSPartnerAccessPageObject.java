@@ -45,6 +45,7 @@ public class iOSPartnerAccessPageObject extends MainPageObject {
         onboarding.selectGoal(goal);
         onboarding.completeQuestionnaire();
         onboarding.closePaywallsBeforePartnerOffer();
+        if (onboarding.completeFreshMainSelectionIfPresent()) onboarding.closePaywallsBeforePartnerOffer();
         waitForLaunchSurface();
     }
 

@@ -45,6 +45,19 @@ public class ProgramLoadingEvidenceUnitTests {
     }
 
     @Test
+    public void compactHeaderAndModuleMoveTogetherThroughoutTheRecording() throws Exception {
+        Path frames = write(compact(content(126)), compact(skeleton(126)), compact(content(253)));
+        SimulatorProgramLoadingEvidence.assertLoaderAppearedAndDisappeared(frames);
+        String evidence = new String(Files.readAllBytes(frames.resolve("loading-evidence.txt")), StandardCharsets.UTF_8);
+        Assert.assertTrue(evidence.contains("Vertical offset: -16"));
+    }
+
+    @Test
+    public void observationsFromDifferentHeaderLayoutsCannotBeCombined() throws Exception {
+        reject("No paired Today", content(126), compact(skeleton(126)), content(253));
+    }
+
+    @Test
     public void viewportScalingPreservesDetection() throws Exception {
         SimulatorProgramLoadingEvidence.assertLoaderAppearedAndDisappeared(write(
                 scaled(content(126)), scaled(skeleton(126)), scaled(content(253))));

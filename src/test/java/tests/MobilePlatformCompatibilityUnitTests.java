@@ -58,12 +58,12 @@ public class MobilePlatformCompatibilityUnitTests {
         boolean usesSnapshot() { return accountUserDataEnabled(); }
     }
 
-    @Test public void androidPreprodFixturesEnableSnapshotWithoutAnExtraMavenFlag() {
+    @Test public void androidProdAndPreprodFixturesEnableSnapshotWithoutAnExtraMavenFlag() {
         System.setProperty("platform", "android");
         System.clearProperty("coach.qa.userdata.enabled");
         AccountScenario test = new AccountScenario();
         System.setProperty("coach.fixture.environment", "prod");
-        Assert.assertFalse(test.usesSnapshot());
+        Assert.assertTrue(test.usesSnapshot());
         System.setProperty("coach.fixture.environment", "preprod");
         Assert.assertTrue(test.usesSnapshot());
         System.setProperty("coach.qa.userdata.enabled", "false");
@@ -78,7 +78,7 @@ public class MobilePlatformCompatibilityUnitTests {
         Assert.assertFalse(new RunnerOwnedTour().usesSnapshot());
     }
 
-    @Test public void directIosRunEnablesSnapshotsForBothKnownPreprodBundles() {
+    @Test public void directIosRunEnablesSnapshotsForBothVariantsAndEnvironments() {
         System.setProperty("platform", "ios");
         System.clearProperty("coach.fixture.environment");
         System.clearProperty("coach.qa.userdata.enabled");
@@ -93,6 +93,8 @@ public class MobilePlatformCompatibilityUnitTests {
             test.observeIosBundle(production);
             Assert.assertFalse(test.usesSnapshot());
             System.setProperty("ios.bundleId", production);
+            Assert.assertTrue(test.usesSnapshot());
+            test.observeIosBundle(preprod);
             Assert.assertFalse(test.usesSnapshot());
         }
     }
@@ -105,7 +107,12 @@ public class MobilePlatformCompatibilityUnitTests {
         Assert.assertFalse(new AccountScenario().usesSnapshot());
         System.clearProperty("coach.qa.userdata.enabled");
         System.setProperty("coach.fixture.environment", "prod");
-        Assert.assertFalse(new AccountScenario().usesSnapshot());
+        try {
+            new AccountScenario().usesSnapshot();
+            Assert.fail("The fixture and installed bundle must agree");
+        } catch (IllegalStateException expected) {
+            Assert.assertTrue(expected.getMessage().contains("iOS bundle"));
+        }
         System.setProperty("platform", "android");
         System.clearProperty("coach.fixture.environment");
         String reviewedApk = System.getenv("COACH_ANDROID_EVIDENCE_APK_SHA256");
@@ -113,7 +120,7 @@ public class MobilePlatformCompatibilityUnitTests {
                 new AccountScenario().usesSnapshot());
     }
 
-    @Test public void testFlightHandoffUsesTheExplicitCoachBundleForPreprodSnapshots() {
+    @Test public void testFlightHandoffUsesTheExplicitCoachBundleForSnapshots() {
         System.setProperty("platform", "ios");
         System.clearProperty("coach.fixture.environment");
         System.clearProperty("coach.qa.userdata.enabled");
@@ -129,6 +136,8 @@ public class MobilePlatformCompatibilityUnitTests {
         Assert.assertFalse(test.usesSnapshot());
         test.observeIosBundle("com.apple.TestFlight");
         System.setProperty("ios.bundleId", "com.vamapps.The-Coach-for-her");
+        Assert.assertTrue(test.usesSnapshot());
+        System.setProperty("ios.bundleId", "com.example.unknown");
         Assert.assertFalse(test.usesSnapshot());
     }
 

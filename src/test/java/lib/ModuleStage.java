@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 /** Identity within a program; stage numbers alone repeat in every module. */
 public final class ModuleStage {
     private static final Pattern STAGE = Pattern.compile("Stage ([1-9][0-9]*) of ([1-9][0-9]*)");
+    private static final Pattern DAY = Pattern.compile("Day ([1-9][0-9]*) of ([1-9][0-9]*)");
     private static final Pattern MODULE = Pattern.compile("Module ([1-9][0-9]*):\\s*\\S.*");
     public final int module, stage, total;
 
@@ -20,10 +21,18 @@ public final class ModuleStage {
     }
 
     public static ModuleStage parse(String moduleText, String stageText) {
+        return parsePosition(moduleText, stageText, STAGE);
+    }
+
+    public static ModuleStage parseDay(String moduleText, String dayText) {
+        return parsePosition(moduleText, dayText, DAY);
+    }
+
+    private static ModuleStage parsePosition(String moduleText, String stageText, Pattern format) {
         Matcher module = MODULE.matcher(moduleText == null ? "" : moduleText.trim());
-        Matcher stage = STAGE.matcher(stageText == null ? "" : stageText.trim());
+        Matcher stage = format.matcher(stageText == null ? "" : stageText.trim());
         if (!module.matches() || !stage.matches()) {
-            throw new AssertionError("Expected a nonempty Module title and Stage X of Y (not Day)");
+            throw new AssertionError("Expected a nonempty Module title and " + (format == DAY ? "Day" : "Stage") + " X of Y");
         }
         return new ModuleStage(Integer.parseInt(module.group(1)), Integer.parseInt(stage.group(1)),
                 Integer.parseInt(stage.group(2)));

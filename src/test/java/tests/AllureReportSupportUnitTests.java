@@ -4,6 +4,7 @@ import io.qameta.allure.junit4.DisplayName;
 import io.qameta.allure.model.Attachment;
 import io.qameta.allure.model.Label;
 import io.qameta.allure.model.Link;
+import io.qameta.allure.model.Parameter;
 import io.qameta.allure.model.StatusDetails;
 import io.qameta.allure.model.StepResult;
 import io.qameta.allure.model.TestResult;
@@ -148,6 +149,44 @@ public class AllureReportSupportUnitTests {
         Assert.assertEquals(2, result.getLinks().size());
         Assert.assertEquals("https://the-coach.atlassian.net/browse/COA-9633", result.getLinks().get(0).getUrl());
         Assert.assertEquals("https://the-coach.atlassian.net/browse/COA-7954", result.getLinks().get(1).getUrl());
+    }
+
+    @Test public void nestedFailureEvidenceKeepsTheCauseAndRemovesSecrets() {
+        for (String platform : Arrays.asList("Android", "iOS")) {
+            String raw = platform + " HTTP 503 qa+fresh@example.invalid Authorization: Bearer private-token\n"
+                    + "Caused by: IOException password=\"private phrase\"\n\tat tests.Login.run(Login.java:42)";
+            StepResult inner = new StepResult().setName("Open qa+fresh@example.invalid")
+                    .setStatusDetails(new StatusDetails().setTrace(raw).setMessage(raw))
+                    .setParameters(Arrays.asList(new Parameter().setName("otpCode").setValue("913784"),
+                            new Parameter().setName("attempt").setValue("2")));
+            TestResult result = new TestResult().setName("Contact qa+fresh@example.invalid")
+                    .setSteps(Collections.singletonList(new StepResult().setSteps(Collections.singletonList(inner))))
+                    .setParameters(Collections.singletonList(new Parameter().setName("accessToken").setValue("opaque")))
+                    .setStatusDetails(new StatusDetails().setTrace(raw).setMessage(raw));
+            AllureReportSupport.normalizeTestResult(result);
+            for (StatusDetails details : Arrays.asList(result.getStatusDetails(), inner.getStatusDetails())) {
+                for (String value : Arrays.asList(details.getTrace(), details.getMessage())) {
+                    Assert.assertTrue(value.contains(platform + " HTTP 503"));
+                    Assert.assertTrue(value.contains("Login.java:42"));
+                    for (String secret : Arrays.asList("example.invalid", "private-token", "private phrase", "phrase")) {
+                        Assert.assertFalse(secret, value.contains(secret));
+                    }
+                }
+            }
+            Assert.assertFalse(result.getName().contains("example.invalid"));
+            Assert.assertFalse(inner.getName().contains("example.invalid"));
+            Assert.assertEquals("[redacted]", result.getParameters().get(0).getValue());
+            Assert.assertEquals("[redacted]", inner.getParameters().get(0).getValue());
+            Assert.assertEquals("2", inner.getParameters().get(1).getValue());
+        }
+    }
+
+    @Test public void failureContextPreservesComparisonAndMasksUnconfiguredCredentials() {
+        String context = AllureReportSupport.failureContext(
+                new org.junit.ComparisonFailure("token=fixture-secret", "Welcome", "Introduction"), null);
+        Assert.assertFalse(context.contains("fixture-secret"));
+        Assert.assertTrue(context.contains("Welcome"));
+        Assert.assertTrue(context.contains("Introduction"));
     }
 
     private static class NamedScenario {

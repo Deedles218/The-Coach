@@ -182,7 +182,7 @@ public final class KegelCasePageObject extends MainPageObject {
             selector.waitForSelectedProgram(current);
         }
         originalProgram = programState();
-        if (custom && "explore".equals(selectors.getProperty("custom.entry"))) {
+        if (custom && opensCustomWorkoutFromExplore()) {
             Assert.assertTrue("Explore Custom Kegel preparation requires a native mobile platform",
                     Platform.getInstance().isIOS() || Platform.getInstance().isAndroid());
             kegelProgram = programState();
@@ -319,14 +319,18 @@ public final class KegelCasePageObject extends MainPageObject {
         }
     }
 
+    public boolean opensCustomWorkoutFromExplore() {
+        return "explore".equals(selectors.getProperty("custom.entry"));
+    }
+
     public void openWorkout(boolean custom) {
-        if (custom && "explore".equals(selectors.getProperty("custom.entry"))) {
+        if (custom && opensCustomWorkoutFromExplore()) {
             Assert.assertTrue("Explore Custom Kegel entry requires a native mobile platform",
                     Platform.getInstance().isIOS() || Platform.getInstance().isAndroid());
             lib.ui.factories.ExplorePageObjectFactory.get(driver).openExploreTab();
         }
         String key = custom ? "custom.card" : "regular.card";
-        if (custom && androidCatalog() && "explore".equals(selectors.getProperty("custom.entry"))) {
+        if (custom && androidCatalog() && opensCustomWorkoutFromExplore()) {
             // This Android entry uses UiAutomator2; the legacy TouchAction endpoint is unavailable.
             scrollNativeTo(required(key), true);
         } else {

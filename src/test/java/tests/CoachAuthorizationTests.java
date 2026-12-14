@@ -72,6 +72,7 @@ public class CoachAuthorizationTests extends CoreTestCase {
         coachFlow.openLoginFlow();
         coachFlow.typeLoginEmail(TestData.invalidEmail());
         coachFlow.assertLoginContinueButtonIsDisabled();
+        coachFlow.assertDisabledLoginContinueIsNoOp();
         coachFlow.returnFromLoginFlowToStartScreen();
     }
 

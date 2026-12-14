@@ -453,6 +453,8 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
         checkpointAuthenticatedProfile(email);
         if (isElementPresent(ANDROID_POST_AUTH_QUESTIONNAIRE_MARKER)) {
             completePostLoginGoalsIfPresent();
+        } else if (isPostLoginOverlayPresent()) {
+            closeStartupPaywalls();
         }
         waitForAuthorizedDashboard();
         waitForLoadingToDisappearIfPresent(TEST_ID_LOADING, "Android authorization loading indicator is still displayed", 30);
@@ -498,17 +500,29 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
         }
     }
 
-    /** One budget covers Firebase completion and a confirmation sheet that can appear late. */
+    public static String mainProgramIntroductionHeader(String packageName) {
+        return "xpath://*[@resource-id='" + packageName + ":id/viewPager']"
+                + "//*[@resource-id='" + packageName + ":id/tvHeader'"
+                + " and starts-with(@text,'Introducing your main program:')]";
+    }
+
+    private boolean isPostLoginOverlayPresent() {
+        return (isElementPresent(androidId("tvEworkbook")) && isElementPresent(androidId("btnClose")))
+                || (isElementPresent(androidId("btnGotIt")) && isElementPresent(mainProgramIntroductionHeader(APP_PACKAGE)));
+    }
+
+    /** Only recognize the surface here. Setup callers may need to inspect it before dismissal. */
     protected void waitForAuthenticationDestination() {
         long seconds = Long.parseLong(System.getProperty("coach.android.auth.timeoutSeconds", "75"));
         Assert.assertTrue("coach.android.auth.timeoutSeconds must be between 1 and 180", seconds >= 1 && seconds <= 180);
         final boolean[] confirmationClosed = {false};
         createWait(seconds).withMessage(
-                "Android authorization produced no recognized dashboard, questionnaire, or account error after OTP")
+                "Android authorization produced no dashboard, questionnaire, workbook, program introduction or account error after OTP")
                 .until(ignored -> {
                     if (isElementPresent(AUTH_TODAY) || isElementPresent(AUTH_EXPLORE)
                             || isElementPresent(ANDROID_POST_AUTH_QUESTIONNAIRE_MARKER)
-                            || isElementPresent(AUTH_VARIANT_ERROR) || isElementPresent(AUTH_VALIDATION_ERROR)) return true;
+                            || isElementPresent(AUTH_VARIANT_ERROR) || isElementPresent(AUTH_VALIDATION_ERROR)
+                            || isPostLoginOverlayPresent()) return true;
                     if (!confirmationClosed[0] && isElementPresent(AUTH_CONFIRMATION)) {
                         waitForElementAndClick(AUTH_CONFIRMATION_CLOSE,
                                 "Cannot close Android email confirmation screen", 10);

@@ -172,12 +172,29 @@ Premium и повторная проверка доступа и незавер�
 [Program Activation](program-activation-automation.md),
 [локальный Test Model runner](../scripts/run_test_model_local.py).
 
-### Восстановление данных QA-профиля на препроде
+<a id="восстановление-данных-qa-профиля-на-препроде"></a>
 
-COA-9950 включается автоматически при `COACH_FIXTURE_ENVIRONMENT=preprod`
-или `-Dcoach.fixture.environment=preprod`, а также в iOS-наборах,
-предназначенных для препрода. Для других запусков на препроде передайте
-`-Dcoach.qa.userdata.enabled=true`.
+### Восстановление данных QA-профиля на prod и preprod
+
+На iOS и Android для обеих сред используйте COA-9950. Подходят одни и те же
+выделенные QA-аккаунты. На один профиль допускается один прогон одновременно,
+включая разные платформы и среды. Снимок хранится один на пользователя.
+При сбое восстановления сначала восстановите его в исходной среде.
+
+Сборка prod обращается к своему серверу за данными профиля. Сами методы
+`qa/userdata/save` и `qa/userdata/restore` размещены на QA-сервере preprod.
+Перед сохранением и аварийным восстановлением помощник проверяет, что
+сессия приложения и QA-сервис указывают на один документ пользователя.
+При несовпадении идентификаторов операция останавливается до записи.
+Совпадения email для этого недостаточно.
+
+Среду задаёт `COACH_FIXTURE_ENVIRONMENT` или `-Dcoach.fixture.environment`
+со значением `prod` или `preprod`. В Kegel используется также `environment`
+из файла селекторов. На iOS среда определяется по bundle ID. Явно указанная
+среда должна совпадать с приложением. На Android для prod обязательно укажите
+среду, так как имена пакетов совпадают. Для прежних запусков с проверенным
+debug APK без явной среды сохраняется preprod.
+
 После входа по OTP или проверки открытого профиля сохраняется один снапшот
 на аккаунт в пределах теста. Повторная проверка того же аккаунта сохраняет
 исходный снапшот. На подготовленных профилях Program Selection и Program
@@ -188,9 +205,12 @@ Program Selection включает COA-9950 после проверки проф
 `COACH_PROGRAM_SELECTION_ANDROID_APK_SHA256`. Для анонимного iOS-профиля
 используется `COACH_PROGRAM_SELECTION_UID`.
 
-- Android требует явный `ANDROID_UDID` и SHA-256 установленного preprod debug
-  APK в `COACH_ANDROID_EVIDENCE_APK_SHA256`.
-- iOS требует явный `IOS_UDID` и preprod bundle ID. Токен берётся из сессии
+- Android требует явный `ANDROID_UDID` и SHA-256 проверенного APK в
+  `COACH_ANDROID_EVIDENCE_APK_SHA256`. Для prod release используйте
+  тестовый эмулятор с доступом к текущей сессии. На preprod сохраняется
+  проверка debug APK. Для обновления привяжите и вторую сборку через
+  `COACH_ANDROID_EVIDENCE_UPDATED_APK_SHA256`.
+- iOS требует явный `IOS_UDID` и bundle ID установленной сборки Him или Her. Токен берётся из сессии
   текущего профиля в URL-кэше приложения. Если кэш физического iPhone
   недоступен, передайте `COACH_IOS_QA_ID_TOKEN` этого профиля.
 - Для Bookmarks с `-Dcoach.bookmarks.useCurrentAccount=true` укажите
@@ -207,12 +227,14 @@ Program Selection включает COA-9950 после проверки проф
 - Если `restore` завершился с ошибкой, следующий прогон на этой машине
   получит `PendingSnapshotError`. Чтобы повторить восстановление, откройте на
   выделенном устройстве тот же профиль и запустите
-  `python3 scripts/qa_userdata_snapshot.py --recover --platform android --device "$ANDROID_UDID" --app com.vamapps.thecoach`
+  `python3 scripts/qa_userdata_snapshot.py --recover --environment prod --platform android --device "$ANDROID_UDID" --app com.vamapps.thecoach`
   с `COACH_SNAPSHOT_EMAIL` для зарегистрированного профиля или
   `COACH_SNAPSHOT_UID` для анонимного. На iOS укажите `--platform ios`,
-  UDID и preprod bundle ID. Новый прогон станет доступен после подтверждения
+  UDID и bundle ID приложения. На preprod укажите `--environment preprod`.
+  Новый прогон станет доступен после подтверждения
   восстановления исходного снапшота.
-- Дейли, историю тренировок и чаты проверяйте по их собственному контракту.
+- COA-9950 сохраняет и восстанавливает только документ пользователя.
+  Дейли, историю тренировок и чаты AI проверяйте по их собственному контракту.
   Локальная отметка завершения урока может сохраниться после серверного
   `restore` и холодного запуска, даже если повторный запрос уже вернул
   `completed=false`. Для проверки повторного прохождения выберите Maven

@@ -42,6 +42,8 @@ public class iOSExplorePageObject extends ExplorePageObject {
     private static final String HIM_BODY_PRACTICE_CARDS = HIM_BODY_PRACTICES_COLLECTION
             + "//XCUIElementTypeOther[@name='ExploreExerciseVideoCellView']";
     private static final String HIM_BODY_PRACTICE_TITLES = HIM_BODY_PRACTICE_CARDS + "/XCUIElementTypeStaticText";
+    static final String HIM_CUSTOM_KEGEL = HIM_BODY_PRACTICE_CARDS
+            + "[XCUIElementTypeStaticText[@name='Custom Kegel']]";
     private static final String CURRENT_DETAIL_ROOT = "//XCUIElementTypeOther[XCUIElementTypeScrollView"
             + " and XCUIElementTypeButton[@name='ic outline chevron left' and @visible='true']"
             + " and XCUIElementTypeButton[@name='ic outline settings' and @visible='true']]";
@@ -266,6 +268,19 @@ public class iOSExplorePageObject extends ExplorePageObject {
         return viewport.toString();
     }
 
+    @Override public void openCustomKegelAndVerifyStartScreen() {
+        if (!usesMaleProductionContract()) {
+            super.openCustomKegelAndVerifyStartScreen();
+            return;
+        }
+        revealHimBodyPracticeTitles();
+        iOSProgramListReader reader = new iOSProgramListReader(driver);
+        reader.rewind(HIM_BODY_PRACTICE_TITLES, HIM_BODY_PRACTICES_COLLECTION);
+        reader.revealFullCard(HIM_CUSTOM_KEGEL, HIM_BODY_PRACTICES_COLLECTION).click();
+        waitForElementVisible(CUSTOM_KEGEL_TITLE, "Custom Kegel start screen did not open", 15);
+        waitForElementVisible(CUSTOM_KEGEL_START_BUTTON, "Custom Kegel start button is not displayed", 10);
+    }
+
     @Override
     public void assertMainProgramsRecommendedSection() {
         if (usesMaleProductionContract() && !isElementVisible(RECOMMENDED_SECTION)) rewindConfiguredCatalog();
@@ -320,6 +335,8 @@ public class iOSExplorePageObject extends ExplorePageObject {
             return;
         }
         closeHimPractice(CUSTOM_KEGEL_TITLE);
+        rewindConfiguredCatalog();
+        waitForElementVisible(RECOMMENDED_SECTION, "The program catalog did not return", 10);
     }
 
     private void revealHimBodyPracticeTitles() {

@@ -21,7 +21,7 @@ import java.util.LinkedHashSet;
 import java.util.stream.Collectors;
 
 /** My Programs in the program activation experiment. */
-public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
+public class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
     static final String SELECTOR_TITLE = "id:My programs";
     private static final String MAIN_JOURNEY = "id:MAIN JOURNEY";
     private static final String SHEET_GRABBER = "id:Sheet Grabber";
@@ -34,6 +34,8 @@ public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
             + "/parent::XCUIElementTypeOther/XCUIElementTypeOther[1]/XCUIElementTypeOther[1]"
             + "/XCUIElementTypeImage[@visible='true']";
     private static final String PROGRAM_LIST = "xpath://XCUIElementTypeScrollView[.//XCUIElementTypeStaticText[@name='MAIN JOURNEY']]";
+    private static final String PROGRAM_TITLES = PROGRAM_LIST + "//XCUIElementTypeOther[XCUIElementTypeStaticText["
+            + "starts-with(@name,'STAGE ') or starts-with(@name,'DAY ') or @name='Completed' or @name='COMPLETED']]/XCUIElementTypeStaticText[1]";
     private final Map<String, String> dailyCounters = new HashMap<>();
 
     public IOSMyProgramsPageObject(RemoteWebDriver driver) {
@@ -131,9 +133,7 @@ public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
         waitForElementVisible(SELECTOR_TITLE, "My Programs is not open", 10);
         Assert.assertNotNull("Observe the Active Program's Daily Plan on this page object before opening My Programs",
                 dailyCounters.get((String) state.program(state.active()).get("title")));
-        String titles = PROGRAM_LIST + "//XCUIElementTypeOther[XCUIElementTypeStaticText["
-                + "starts-with(@name,'STAGE ') or starts-with(@name,'DAY ') or @name='Completed' or @name='COMPLETED']]/XCUIElementTypeStaticText[1]";
-        List<String> names = getElementAccessibleNames(titles);
+        List<String> names = getElementAccessibleNames(PROGRAM_TITLES);
         Set<String> expected = state.programs().stream().map(p -> (String) p.get("title"))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         Assert.assertEquals("My Programs has duplicate rows", names.size(), new LinkedHashSet<>(names).size());
@@ -193,11 +193,27 @@ public final class IOSMyProgramsPageObject extends iOSDailyPlanPageObject {
         });
     }
 
+    private WebElement firstVisibleProgramElement(String path) {
+        Rectangle list = listBounds();
+        return driver.findElements(getLocatorByString(path)).stream()
+                .filter(WebElement::isDisplayed)
+                .filter(element -> {
+                    Rectangle r = element.getRect();
+                    return r.y >= list.y && r.height > 0 && r.y + r.height <= list.y + list.height;
+                }).min(java.util.Comparator.comparingInt(element -> element.getRect().y))
+                .orElseThrow(() -> new AssertionError("No visible My Programs cards"));
+    }
+
+    Rectangle firstVisibleProgramBounds() {
+        return firstVisibleProgramElement(PROGRAM_TITLES + "/../..").getRect();
+    }
+
+    String firstVisibleProgramTitle() {
+        return getElementAccessibleName(firstVisibleProgramElement(PROGRAM_TITLES));
+    }
+
     public List<String> getSavedProgramNames() {
-        String titles = PROGRAM_LIST + "//XCUIElementTypeOther[XCUIElementTypeStaticText["
-                + "starts-with(@name,'STAGE ') or starts-with(@name,'DAY ')"
-                + " or @name='Completed' or @name='COMPLETED']]/XCUIElementTypeStaticText[1]";
-        return new iOSProgramListReader(driver).collect(titles, PROGRAM_LIST, false);
+        return new iOSProgramListReader(driver).collect(PROGRAM_TITLES, PROGRAM_LIST, false);
     }
 
     /** Leave the confirmation untouched for scenarios that exercise Cancel. */

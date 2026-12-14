@@ -17,6 +17,8 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
     public iOSProgramSelectorPageObject(RemoteWebDriver driver) { super(driver); }
 
     public Rectangle firstCardBounds() {
+        IOSMyProgramsPageObject current = new IOSMyProgramsPageObject(driver);
+        if (current.isOpen()) return current.firstVisibleProgramBounds();
         waitForElementPresent(CARDS, "Selector is not open", 10);
         return driver.findElements(getLocatorByString(CARDS)).stream().filter(WebElement::isDisplayed)
                 .map(WebElement::getRect).min(Comparator.comparingInt(r -> r.y))
@@ -139,10 +141,8 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
         String modulePosition = ((Number)metadata.get("module_current_day")).intValue()
                 + " of " + ((Number)metadata.get("module_total_days")).intValue();
         String counter = getCurrentDayLabel();
-        // The iOS module counter can be labelled Day or Stage. Its position and
-        // total still come from the verified destination module response.
-        Assert.assertTrue("Today counter does not match destination module " + modulePosition + ": " + counter,
-                counter.equals("Day " + modulePosition) || counter.equals("Stage " + modulePosition));
+        String unit = iOSModulesPageObject.usesModuleDays() ? "Day " : "Stage ";
+        Assert.assertEquals("Today position does not match destination module", unit + modulePosition, counter);
         Set<String> required = new LinkedHashSet<String>();
         for (Map<String,Object> question : (List<Map<String,Object>>)content.get("questions")) {
             if (((String)question.get("id")).startsWith("lesson_")) required.add(normalize((String)question.get("headline")));
@@ -188,7 +188,9 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
     }
 
     public void assertActiveProgramIsFirst(String activeBeforeOpening) {
-        String first = viewport().entrySet().stream().min(Comparator.comparingInt(e -> e.getValue().y))
+        IOSMyProgramsPageObject current = new IOSMyProgramsPageObject(driver);
+        String first = current.isOpen() ? current.firstVisibleProgramTitle()
+                : viewport().entrySet().stream().min(Comparator.comparingInt(e -> e.getValue().y))
                 .orElseThrow(() -> new AssertionError("No visible selector titles")).getKey();
         String code = first.toUpperCase(Locale.ROOT).trim();
         if (code.equals("LAST LONGER")) code = "LL";
@@ -237,6 +239,15 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
     }
 
     public void assertProgramsScrollVertically() {
+        assertProgramsScrollVertically(null);
+    }
+
+    public void assertProgramsScrollVertically(String activeBeforeOpening) {
+        IOSMyProgramsPageObject current = new IOSMyProgramsPageObject(driver);
+        if (current.isOpen()) {
+            current.scrollListDownAndBack(activeBeforeOpening == null ? getActiveProgramName() : activeBeforeOpening);
+            return;
+        }
         Map<String,Rectangle> before = viewport();
         Rectangle collectionBefore = waitForElementPresent(COLLECTION, "Selector collection is missing", 10).getRect();
         Rectangle first = firstCardBounds();

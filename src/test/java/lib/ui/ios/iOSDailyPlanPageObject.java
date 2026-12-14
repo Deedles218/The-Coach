@@ -89,8 +89,7 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
         FIRST_PRACTICE_TYPE = "xpath://XCUIElementTypeStaticText[@name='Guide' or @name='Daily workout' or contains(@name, 'day in total') or contains(@name, 'days in total') "
                 + "or (@name='Level 1' and ancestor::XCUIElementTypeOther[@name='DailyPlanItem'][.//XCUIElementTypeStaticText[@name='Mindful Eating']])]"
                 + " | " + SOLO_PRACTICE_TITLE + "/following-sibling::XCUIElementTypeOther//XCUIElementTypeStaticText[@name='Solo Practice' or @name='Practice']"
-                + " | " + customKegelDailyPlanTitleLocator().substring(6)
-                + "/ancestor::XCUIElementTypeOther[@name='DailyPlanItem']//XCUIElementTypeStaticText[@name='Daily exercise' and @visible='true']";
+                + " | " + kegelDailyExerciseTypeLocator().substring(6);
         CUSTOMIZATION_CATCH_UP_SECTION = "xpath://XCUIElementTypeStaticText[@name='TitleBlock.Title' and @label='TO CATCH-UP' and @visible='true']";
         CUSTOMIZATION_CATCH_UP_CARD = "id:daily_plan_catch_up_card";
         CUSTOMIZATION_POSTPONED_ICON = "xpath://XCUIElementTypeImage[(" + POSTPONED_IMAGE + ") and @visible='true']";
@@ -200,12 +199,20 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
     }
 
     public static String customKegelDailyPlanTitleLocator() {
+        return dailyKegelTitle("@name='Custom Kegel (Morning)' or @name='Custom Kegel (Evening)'");
+    }
+
+    public static String kegelDailyExerciseTypeLocator() {
+        return dailyKegelTitle("@name='Morning Kegel Workout' or @name='Custom Kegel (Morning)' or @name='Custom Kegel (Evening)'")
+                + "/ancestor::XCUIElementTypeOther[@name='DailyPlanItem']//XCUIElementTypeStaticText[@name='Daily exercise' and @visible='true']";
+    }
+
+    private static String dailyKegelTitle(String titles) {
         return "xpath://XCUIElementTypeOther[@name='DailyPlanItem'"
                 + " and ancestor::XCUIElementTypeCell/preceding-sibling::XCUIElementTypeCell"
                 + "[.//XCUIElementTypeStaticText[@name='TitleBlock.Title']][1]"
                 + "//XCUIElementTypeStaticText[@label='DAILY PRACTICE']]"
-                + "//XCUIElementTypeStaticText[@visible='true' and "
-                + "(@name='Custom Kegel (Morning)' or @name='Custom Kegel (Evening)')]";
+                + "//XCUIElementTypeStaticText[@visible='true' and (" + titles + ")]";
     }
 
     /** A Today card or instruction title cannot impersonate the workout start page. */
@@ -331,7 +338,56 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
 
     public static String kegelPlayerExerciseTitleLocator() {
         return "xpath:" + PLAYER_CONTAINER + "/XCUIElementTypeStaticText[@visible='true' and ("
-                + "@name='Contract' or starts-with(@name,'Contract ') or @name='Rest' or @name='Waves' or @name='Squeeze')]";
+                + "@name='Contract' or starts-with(@name,'Contract ') or @name='Relax'"
+                + " or @name='Rest' or @name='Waves' or @name='Squeeze')]";
+    }
+
+    private static final String PLAYER_CELLS = PLAYER_CONTAINER + "/XCUIElementTypeCollectionView/XCUIElementTypeCell";
+    private static final String SELECTED_WORKOUT = PLAYER_CELLS + "[@traits='Selected']"
+            + "/XCUIElementTypeStaticText[@visible='true' and @name!='REST' and normalize-space(@name)!='']";
+
+    static String phaseForWorkout(String workout, boolean contraction) {
+        String phase = contraction ? "(@name='Contract' or starts-with(@name,'Contract '))" : "@name='Relax'";
+        return "xpath:" + PLAYER_CONTAINER + "[./XCUIElementTypeCollectionView/XCUIElementTypeCell[@traits='Selected']"
+                + "/XCUIElementTypeStaticText[@visible='true' and @name=" + Quotes.escape(workout) + "]]"
+                + "/XCUIElementTypeStaticText[@visible='true' and " + phase + "]";
+    }
+
+    @Step("Observe Contract then Relax during the same exercise")
+    public void assertContractionAndRelaxation() {
+        String workout = selectedWorkout();
+        resumeKegelExercise();
+        waitForElementVisible(phaseForWorkout(workout, true), "No contraction in " + workout, 15);
+        waitForElementVisible(phaseForWorkout(workout, false), "No relaxation in " + workout, 15);
+        Assert.assertEquals("Exercise changed between phases", workout, selectedWorkout());
+    }
+
+    @Step("Select a different exercise without leaving pause")
+    public void switchPausedExercise() {
+        String before = selectedWorkout();
+        String other = "xpath:" + PLAYER_CELLS + "[not(@traits='Selected')]/XCUIElementTypeStaticText"
+                + "[@visible='true' and @name!='REST' and normalize-space(@name)!='' and @name!="
+                + Quotes.escape(before) + "]";
+        String target = getElementAccessibleName(waitForElementVisible(other, "A second exercise is required", 10));
+        Assert.assertNotEquals("The exercise must change", before, target);
+        assertPaused();
+        selectKegelPlayerExercise(other + "[@name=" + Quotes.escape(target) + "]");
+        waitForElementVisible("xpath:" + SELECTED_WORKOUT + "[@name=" + Quotes.escape(target) + "]",
+                "The chosen exercise did not become selected", 10);
+        assertPaused();
+        Assert.assertEquals("The new exercise must stay selected", target, selectedWorkout());
+    }
+
+    private void assertPaused() {
+        Assert.assertTrue("The player must remain paused", isElementVisible(KEGEL_PLAYER_PLAY_BUTTON)
+                && !isElementVisible(KEGEL_PLAYER_PAUSE_BUTTON));
+    }
+
+    private String selectedWorkout() {
+        String name = getElementAccessibleName(waitForElementVisible("xpath:" + SELECTED_WORKOUT,
+                "Expected a selected exercise other than REST", 10));
+        Allure.addAttachment("Selected Kegel exercise", name);
+        return name;
     }
 
     /** A reported-visible carousel preview can still extend beyond the physical screen. */
@@ -391,6 +447,14 @@ public class iOSDailyPlanPageObject extends DailyPlanPageObject {
                 "Kegel stretching preference is not displayed", 10).getAttribute("value");
         Assert.assertTrue("Kegel stretching switch has an unknown state", "0".equals(value) || "1".equals(value));
         return "1".equals(value);
+    }
+
+    @Override
+    protected void assertKegelPlayerExerciseTitleIsDisplayed() {
+        // The visible title changes during playback. Read visibility and the player
+        // controls from the same XCUITest snapshot, before the next animation frame.
+        createWait(15).withMessage("Kegel player active exercise title is not displayed")
+                .until(d -> !d.findElements(getLocatorByString(kegelPlayerExerciseTitleLocator())).isEmpty());
     }
 
     @Override

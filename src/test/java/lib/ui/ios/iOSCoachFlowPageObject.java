@@ -48,9 +48,12 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
     static final String OPTIONAL_FEEDBACK_SURVEY =
             "xpath://XCUIElementTypeOther[XCUIElementTypeStaticText[@name='Got a minute?' and @visible='true']"
                     + " and XCUIElementTypeButton[@name='SHARE FEEDBACK' and @visible='true']]";
-    private static final String OPTIONAL_FEEDBACK_CLOSE = OPTIONAL_FEEDBACK_SURVEY
-            + "/XCUIElementTypeButton[@visible='true' and @enabled='true'"
-            + " and normalize-space(@name)='' and normalize-space(@label)='']";
+    private static final String FEEDBACK_CLOSE_BUTTON =
+            "XCUIElementTypeButton[@visible='true' and normalize-space(@name)='' and normalize-space(@label)='']";
+    public static String feedbackInvitationCloseLocator() {
+        return OPTIONAL_FEEDBACK_SURVEY + "[count(" + FEEDBACK_CLOSE_BUTTON + ")=1]/"
+                + FEEDBACK_CLOSE_BUTTON + "[@enabled='true']";
+    }
     public static final String PARTNER_PROMO_TITLE =
             "xpath://XCUIElementTypeStaticText[@name='Get an access for your partner'"
                     + " or @name='More pleasure for both of you']";
@@ -647,6 +650,7 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
     }
 
     private void closePostAuthPopupsIfPresent() {
+        closeOptionalFeedbackSurveyIfPresent();
         closeLoginWalkthroughIfPresent();
         if (preparingExistingProgressAccount) {
             closeExistingAccountOffersIfPresent();
@@ -767,8 +771,8 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
     boolean closeOptionalFeedbackSurveyIfPresent() {
         if (!isElementVisible(OPTIONAL_FEEDBACK_SURVEY)) return false;
         Assert.assertEquals("Expected one close control inside the feedback survey", 1,
-                driver.findElements(getLocatorByString(OPTIONAL_FEEDBACK_CLOSE)).size());
-        tapHittableControl(new String[]{OPTIONAL_FEEDBACK_CLOSE},
+                driver.findElements(getLocatorByString(feedbackInvitationCloseLocator())).size());
+        tapHittableControl(new String[]{feedbackInvitationCloseLocator()},
                 "Feedback survey close is not hittable", 10);
         waitForElementNotVisible(OPTIONAL_FEEDBACK_SURVEY, "Feedback survey remained open", 10);
         return true;

@@ -22,7 +22,8 @@ public final class IOSVideoSharingPageObject extends MainPageObject implements V
     private static final String DISMISS_SHARE_SHEET = "id:PopoverDismissRegion";
     private static final String SHARE_SHEET_HEADER = "xpath://XCUIElementTypeNavigationBar[@name='UIActivityContentView']";
     private static final String HEADER_SHARE_PREVIEW = SHARE_SHEET_HEADER + "/XCUIElementTypeOther[normalize-space(@label) != '']";
-    private static final String HEADER_SHARE_CLOSE = SHARE_SHEET_HEADER + "/XCUIElementTypeButton[@name='Close']";
+    static final String HEADER_SHARE_CLOSE = SHARE_SHEET_HEADER
+            + "/XCUIElementTypeButton[(@name='Close' or @name='Закрыть') and @visible='true']";
     private static final String SUBSCRIPTION = "xpath://XCUIElementTypeButton[starts-with(@name,'One Year Plan,')]";
     private static final String TODAY = "xpath://XCUIElementTypeButton[@name='Today' and @visible='true']";
     private static final String LESSON_CLOSE = "xpath://XCUIElementTypeButton[@name='ic outline close' and @visible='true']";

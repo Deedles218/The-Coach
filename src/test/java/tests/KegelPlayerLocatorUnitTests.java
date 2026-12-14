@@ -24,7 +24,8 @@ public class KegelPlayerLocatorUnitTests {
                 + content + "</XCUIElementTypeOther>";
     }
     @Test public void basicAndAdvancedActiveTitlesAreRecognized() throws Exception {
-        for (String title : new String[]{"Contract", "Contract 75%", "Contract slowly", "Rest", "Waves", "Squeeze"}) {
+        for (String title : new String[]{"Contract", "Contract 75%", "Contract quickly", "Contract slowly",
+                "Relax", "Rest", "Waves", "Squeeze"}) {
             Assert.assertEquals(title, 1, count(player("<XCUIElementTypeStaticText name='" + title + "' visible='true'/>"),
                     iOSDailyPlanPageObject.kegelPlayerExerciseTitleLocator()));
         }

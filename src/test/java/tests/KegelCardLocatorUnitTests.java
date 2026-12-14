@@ -75,6 +75,15 @@ public class KegelCardLocatorUnitTests {
                 + "</XCUIElementTypeOther></XCUIElementTypeCell>";
     }
 
+    @Test public void dailyExerciseBelongsToTheVisiblePracticeCard() throws Exception {
+        String regular = customCard("Morning Kegel Workout", true);
+        String locator = iOSDailyPlanPageObject.kegelDailyExerciseTypeLocator();
+        Assert.assertEquals(1, count(header("DAILY PRACTICE") + regular, locator));
+        Assert.assertEquals(0, count(header("TO CATCH-UP") + regular, locator));
+        Assert.assertEquals(0, count(header("DAILY PRACTICE") + regular.replace("Daily exercise", "Lesson")
+                + customCard("Unrelated", true), locator));
+    }
+
     @Test public void customMorningAndEveningAreRecognizedInDailyPractice() throws Exception {
         Assert.assertEquals(2, count(header("DAILY PRACTICE")
                 + customCard("Custom Kegel (Morning)", true) + customCard("Custom Kegel (Evening)", true),

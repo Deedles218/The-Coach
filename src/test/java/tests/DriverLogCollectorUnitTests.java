@@ -60,6 +60,18 @@ public class DriverLogCollectorUnitTests {
         Assert.assertTrue("Network status must remain useful", text.contains("HTTP 503"));
     }
 
+    @Test public void handlesAuthHeadersQuerySecretsAndDriverIdentifiers() {
+        String text = DriverLogCollector.sanitize("Authorization: Basic YXBwOnBhc3M=\n"
+                + "GET /status?token=opaque&stage=3 api_key=qwerty\n"
+                + "appium:udid: phone-serial, Session ID: private-session\n"
+                + "password='several words' HTTP 401");
+        for (String secret : new String[]{"YXBw", "opaque", "qwerty", "phone-serial", "private-session", "words"}) {
+            Assert.assertFalse(secret, text.contains(secret));
+        }
+        Assert.assertTrue(text.contains("&stage=3"));
+        Assert.assertTrue(text.contains("HTTP 401"));
+    }
+
     @Test public void boundedOutputRetainsTheMostRecentFailure() {
         List<LogEntry> entries = new ArrayList<>();
         for (int n = 0; n < 1600; n++) entries.add(new LogEntry(Level.INFO, n, "event-" + n));

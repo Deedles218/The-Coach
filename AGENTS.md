@@ -114,6 +114,23 @@ Before adding platform-specific logic:
   build, test, and run. Preserve the original failure and source revision; cleanup
   or a later rerun must not replace another platform's or an earlier run's evidence.
 
+### QA profile snapshots (COA-9950)
+
+- On both iOS and Android, use COA-9950 on **prod and preprod** for
+  dedicated QA profiles. The same accounts can be used on either backend.
+  Reserve the shared profile exclusively across devices and environments.
+  COA-9950 is hosted on preprod even for a production app. Verify the same
+  backend user ID on both hosts before any QA write for a production build.
+- Reuse `AccountUserDataSnapshot` and `scripts/qa_userdata_snapshot.py`.
+  Verify the installed app, environment and signed-in QA identity, save once
+  before changing user data, and restore the same snapshot even on failure.
+  Recover a pending snapshot before saving again. See `docs/test-accounts.md`.
+- COA-9950 restores the user document only. Daily Plans, workout history,
+  AI chats and local app state require separate checks. This permission
+  covers QA save/restore only and does not authorize payments, real user
+  accounts or other production writes. Keep credentials out of the repository
+  and reports.
+
 ## Test failures
 
 For a failing test, determine whether the likely source is:

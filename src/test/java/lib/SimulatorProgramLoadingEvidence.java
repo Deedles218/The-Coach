@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Observes the Today loading skeleton in iOS Today.
+ * Observes the paired title and module loading placeholders on iOS.
  * The title and module placeholders were verified in 390 x 848 and 390 x 844 frames.
  * Coordinates scale with the viewport; this is a rendered skeleton oracle, not a spinner detector.
  */
@@ -33,10 +33,16 @@ public final class SimulatorProgramLoadingEvidence {
         StringBuilder detections = new StringBuilder("Today skeleton: paired title/module placeholders; "
                 + "verified iOS 390x848 and 390x844 layouts.\n");
         int firstSkeleton = -1, lastSkeleton = -1;
+        Integer offset = null;
         for (int index = 0; index < frames.length; index++) {
             BufferedImage frame = ImageIO.read(frames[index]);
             Assert.assertNotNull("Unreadable loading frame: " + frames[index], frame);
-            FrameObservation observation = inspect(frame);
+            // Choose the geometry from the viewport once. Never mix two layouts
+            // or pick a different offset just because a frame looks like a skeleton.
+            if (offset == null) {
+                offset = Math.round(frame.getHeight() * 390.0 / frame.getWidth()) == 844 ? -16 : 0;
+            }
+            FrameObservation observation = inspect(frame, offset);
             states.add(observation.state);
             detections.append(frames[index].getName()).append(' ').append(observation).append('\n');
             if (observation.state == FrameState.SKELETON) {
@@ -44,7 +50,7 @@ public final class SimulatorProgramLoadingEvidence {
                 lastSkeleton = index;
             }
         }
-        String report = detections.toString();
+        String report = detections.append("Vertical offset: ").append(offset).append('\n').toString();
         Files.write(recordedFrames.resolve("loading-evidence.txt"), report.getBytes(StandardCharsets.UTF_8));
         Allure.addAttachment("Today skeleton detections", report);
         if (firstSkeleton >= 0) attach("Today loading skeleton", frames[firstSkeleton].toPath());
@@ -73,11 +79,8 @@ public final class SimulatorProgramLoadingEvidence {
 
     private enum FrameState { CONTENT, SKELETON, OTHER }
 
-    private static FrameObservation inspect(BufferedImage frame) {
+    private static FrameObservation inspect(BufferedImage frame, int offset) {
         Assert.assertTrue("Loading evidence needs a portrait phone viewport", frame.getHeight() > frame.getWidth());
-        // In the 390x844 recording the header and module start 16 pt higher.
-        // Select one geometry from the viewport, independently of the frame contents.
-        int offset = Math.round(frame.getHeight() * 390.0 / frame.getWidth()) == 844 ? -16 : 0;
         Region title = sample(frame, 22, 73 + offset, 70, 87 + offset);
         Region titleBackground = sample(frame, 4, 73 + offset, 12, 87 + offset);
         Region module = sample(frame, 24, 139 + offset, 367, 214 + offset);

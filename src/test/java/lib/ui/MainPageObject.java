@@ -160,6 +160,17 @@ public class MainPageObject {
         );
     }
 
+    private void tapDisabledControl(WebElement button, String message) {
+        Assert.assertFalse(message + ": control must be disabled before the no-op tap", isElementEnabled(button));
+        try {
+            button.click();
+        } catch (ElementClickInterceptedException overlay) {
+            throw overlay;
+        } catch (InvalidElementStateException disabled) {
+            // Native drivers may reject a disabled control. Still verify the form and destination below.
+        }
+    }
+
     public void tapDisabledAndAssertNoTransition(
             String disabledButtonLocator,
             String protectedScreenLocator,
@@ -172,16 +183,7 @@ public class MainPageObject {
                 error_message + ": disabled control is not visible",
                 timeoutInSeconds
         );
-        Assert.assertFalse(
-                error_message + ": control must be disabled before the no-op tap",
-                isElementEnabled(disabledButton)
-        );
-
-        try {
-            disabledButton.click();
-        } catch (WebDriverException ignored) {
-            // A native driver may reject a click on a disabled control; that is a valid no-op.
-        }
+        tapDisabledControl(disabledButton, error_message);
 
         waitForElementVisible(
                 protectedScreenLocator,
@@ -208,16 +210,7 @@ public class MainPageObject {
                 error_message + ": disabled control is not visible",
                 timeoutInSeconds
         );
-        Assert.assertFalse(
-                error_message + ": control must be disabled before the no-op tap",
-                isElementEnabled(disabledButton)
-        );
-
-        try {
-            disabledButton.click();
-        } catch (WebDriverException ignored) {
-            // A native driver may reject a click on a disabled control; that is a valid no-op.
-        }
+        tapDisabledControl(disabledButton, error_message);
 
         waitForElementVisible(
                 protectedScreenLocator,
@@ -244,16 +237,7 @@ public class MainPageObject {
                 error_message + ": disabled control is not visible",
                 timeoutInSeconds
         );
-        Assert.assertFalse(
-                error_message + ": control must be disabled before the no-op tap",
-                isElementEnabled(disabledButton)
-        );
-
-        try {
-            disabledButton.click();
-        } catch (WebDriverException ignored) {
-            // A native driver may reject a click on a disabled control; that is a valid no-op.
-        }
+        tapDisabledControl(disabledButton, error_message);
 
         waitForFirstElementPresent(
                 protectedScreenLocators,

@@ -32,46 +32,46 @@ public class IOSMarketingProfileEmailUnitTests {
 
     @Test public void pendingMarketingProfileReadsTheFullAddressWithoutRequestingACode() throws Exception {
         Driver driver = new Driver();
-        new iOSTestAccountPageObject(driver).assertMarketingProfileEmail(EXPECTED);
+        accountPage(driver).assertMarketingProfileEmail(EXPECTED);
         Assert.assertEquals(Arrays.asList("CONFIRM", "CloseRoundBlack"), driver.actions);
         Assert.assertFalse(driver.modal);
     }
 
     @Test public void legacyFullAddressInProfileNeedsNoNavigation() throws Exception {
         Driver driver = new Driver(); driver.legacy = true;
-        new iOSTestAccountPageObject(driver).assertMarketingProfileEmail(EXPECTED);
+        accountPage(driver).assertMarketingProfileEmail(EXPECTED);
         Assert.assertTrue(driver.actions.isEmpty());
     }
 
     @Test public void matchingNicknameCannotHideAWrongEmailDomain() throws Exception {
         Driver driver = new Driver(); driver.actualEmail = "same@two.example";
-        failure(() -> new iOSTestAccountPageObject(driver).assertMarketingProfileEmail(EXPECTED));
+        failure(() -> accountPage(driver).assertMarketingProfileEmail(EXPECTED));
         Assert.assertEquals(Arrays.asList("CONFIRM", "CloseRoundBlack"), driver.actions);
         Assert.assertFalse(driver.modal);
     }
 
     @Test public void hiddenEmailDoesNotProveTheLinkedIdentity() throws Exception {
         Driver driver = new Driver(); driver.emailHidden = true;
-        failure(() -> new iOSTestAccountPageObject(driver).assertMarketingProfileEmail(EXPECTED));
+        failure(() -> accountPage(driver).assertMarketingProfileEmail(EXPECTED));
         Assert.assertFalse(driver.modal);
         Assert.assertEquals(Arrays.asList("CONFIRM", "CloseRoundBlack"), driver.actions);
     }
 
     @Test public void anUnlinkedProfileCannotPassFromUnrelatedEmailText() throws Exception {
         Driver driver = new Driver(); driver.connect = true; driver.legacy = true;
-        failure(() -> new iOSTestAccountPageObject(driver).assertMarketingProfileEmail(EXPECTED));
+        failure(() -> accountPage(driver).assertMarketingProfileEmail(EXPECTED));
         Assert.assertTrue(driver.actions.isEmpty());
     }
 
     @Test public void aConfirmedNicknameWithoutAnObservableFullEmailDoesNotPass() throws Exception {
         Driver driver = new Driver(); driver.pending = false;
-        failure(() -> new iOSTestAccountPageObject(driver).assertMarketingProfileEmail(EXPECTED));
+        failure(() -> accountPage(driver).assertMarketingProfileEmail(EXPECTED));
         Assert.assertTrue(driver.actions.isEmpty());
     }
 
     @Test public void closeFailureDoesNotReplaceTheWrongAccountFailure() throws Exception {
         Driver driver = new Driver(); driver.actualEmail = "same@two.example"; driver.closeFails = true;
-        AssertionError original = failure(() -> new iOSTestAccountPageObject(driver).assertMarketingProfileEmail(EXPECTED));
+        AssertionError original = failure(() -> accountPage(driver).assertMarketingProfileEmail(EXPECTED));
         Assert.assertEquals(1, original.getSuppressed().length);
         Assert.assertTrue(original.getSuppressed()[0] instanceof IllegalStateException);
     }
@@ -79,7 +79,7 @@ public class IOSMarketingProfileEmailUnitTests {
     @Test public void theIOSOnlyAdapterCannotChangeAndroidVerification() throws Exception {
         System.setProperty("platform", "android");
         Driver driver = new Driver(); driver.legacy = true;
-        failure(() -> new iOSTestAccountPageObject(driver).assertMarketingProfileEmail(EXPECTED));
+        failure(() -> accountPage(driver).assertMarketingProfileEmail(EXPECTED));
         Assert.assertTrue(driver.actions.isEmpty());
     }
 
@@ -88,6 +88,14 @@ public class IOSMarketingProfileEmailUnitTests {
         try { action.run(); } catch (AssertionError error) { caught = error; }
         Assert.assertNotNull("Invalid marketing profile was accepted", caught);
         return caught;
+    }
+
+    private static iOSTestAccountPageObject accountPage(Driver fixture) {
+        return new iOSTestAccountPageObject(fixture) {
+            @Override public org.openqa.selenium.support.ui.WebDriverWait createWait(long seconds) {
+                return FixtureClock.waitFor(fixture, seconds);
+            }
+        };
     }
 
     private static final class Driver extends RemoteWebDriver {
