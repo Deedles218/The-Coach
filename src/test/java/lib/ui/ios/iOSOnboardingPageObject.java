@@ -23,7 +23,6 @@ import java.util.function.BooleanSupplier;
 
 public class iOSOnboardingPageObject extends OnboardingPageObject {
     private boolean preserveNotificationPermissionPrompt;
-    private boolean finishingNewJourney;
     private static final String START_BUTTON = iOSCoachFlowPageObject.WELCOME_START_BUTTON;
     private static final String GOAL_TITLE =
             "xpath://XCUIElementTypeStaticText[contains(translate(@name, "
@@ -107,8 +106,9 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
         try {
             if (!notificationPermissionPromptIsVisible()) {
                 createWait(25).withMessage("Fresh iOS push journey opened neither Start, Main Journey nor the notification prompt")
-                        .until(ignored -> isElementVisible(START_BUTTON)
-                                || isFreshMainSelectionVisible() || notificationPermissionPromptIsVisible());
+                        .until(ignored -> !new iOSCoachFlowPageObject(driver).closeOptionalFeedbackSurveyIfPresent()
+                                && (isElementVisible(START_BUTTON)
+                                    || isFreshMainSelectionVisible() || notificationPermissionPromptIsVisible()));
                 if (!isFreshMainSelectionVisible() && !notificationPermissionPromptIsVisible()) {
                     completeNewUserJourneyToPaywall(lib.Platform.getInstance().getOnboardingGoal());
                 }
@@ -153,11 +153,10 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
     @Override
     @Step("Verify iOS fresh TestFlight Start screen")
     public void assertFreshStartIsDisplayed() {
-        waitForElementPresent(
-                START_BUTTON,
-                "iOS is not on the fresh new-user Start screen. Reinstall The Coach from TestFlight before this test.",
-                25
-        );
+        iOSCoachFlowPageObject coach = new iOSCoachFlowPageObject(driver);
+        createWait(25).withMessage(
+                "iOS is not on the fresh new-user Start screen. Reinstall The Coach from TestFlight before this test."
+        ).until(ignored -> !coach.closeOptionalFeedbackSurveyIfPresent() && isElementVisible(START_BUTTON));
     }
 
     public boolean isGoalSelectionDisplayed() {
@@ -483,9 +482,25 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
         return closePaywallsAndPopupsUntil(() -> false);
     }
 
+    @Override
+    protected int finishNewUserJourneyToToday() {
+        if (!"com.vamapps.The-Coach".equals(lib.Platform.getInstance().getIOSBundleId())) {
+            return super.finishNewUserJourneyToToday();
+        }
+        int closed = new IOSEmailReleasePageObject(driver, "en", this).finishNewUserOnboarding();
+        waitForToday();
+        return closed;
+    }
+
     @Step("Close paywalls without consuming the first product onboarding slide")
     public int closePaywallsBeforeSlides(String firstSlideHeader) {
-        int closed = closePaywallsAndPopupsUntil(() -> isElementVisible("id:" + firstSlideHeader));
+        String firstSlide = "id:" + firstSlideHeader;
+        boolean nativeJourney = "com.vamapps.The-Coach".equals(lib.Platform.getInstance().getIOSBundleId());
+        int closed = closePaywallsAndPopupsUntil(() -> isElementVisible(firstSlide)
+                || (nativeJourney && isFreshMainSelectionVisible() && !isPaywallVisible()));
+        if (nativeJourney && !isElementVisible(firstSlide) && !isPaywallVisible() && completeFreshMainSelectionIfPresent()) {
+            closed += closePaywallsAndPopupsUntil(() -> isElementVisible(firstSlide));
+        }
         waitForElementPresent("id:" + firstSlideHeader,
                 "Product onboarding did not appear; verify first-visit state and active configuration", 30);
         return closed;
@@ -509,20 +524,6 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
         return closePaywallsAndPopupsUntil(destinationVisible, false);
     }
 
-    public static String feedbackInvitationCloseLocator() {
-        return "xpath://XCUIElementTypeOther[XCUIElementTypeStaticText[@name='Got a minute?' and @visible='true']"
-                + " and XCUIElementTypeButton[@name='SHARE FEEDBACK' and @visible='true']"
-                + " and count(XCUIElementTypeButton[not(@name) and @visible='true'])=1]"
-                + "/XCUIElementTypeButton[not(@name) and @visible='true' and @enabled='true']";
-    }
-
-    static boolean dismissFeedbackInvitationIfPresent(lib.ui.MainPageObject page) {
-        if (!page.isElementVisible("id:Got a minute?")) return false;
-        page.waitForElementAndClick(feedbackInvitationCloseLocator(), "Feedback invitation has no unique close button", 10);
-        page.waitForElementNotVisible("id:Got a minute?", "Feedback invitation did not close", 10);
-        return true;
-    }
-
     private int closePaywallsAndPopupsUntil(BooleanSupplier destinationVisible, boolean preservePartnerOffer) {
         int paywallsClosed = 0;
         for (int attempt = 0; attempt < MAX_TRANSIENT_SCREENS; attempt++) {
@@ -533,7 +534,7 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
             if (acceptSystemAlertIfPresent()) {
                 continue;
             }
-            if (dismissFeedbackInvitationIfPresent(this)) continue;
+            if (new iOSCoachFlowPageObject(driver).closeOptionalFeedbackSurveyIfPresent()) continue;
             if (dismissOptionalEmailWarningIfPresent()) continue;
             if (notificationPermissionPromptIsVisible()) {
                 new iOSCoachFlowPageObject(driver).closeNotificationPromptIfPresent();
@@ -610,21 +611,15 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
     }
 
     @Override
-    protected int finishNewUserJourneyToToday() {
-        finishingNewJourney = true;
-        try {
-            return super.finishNewUserJourneyToToday();
-        } finally {
-            finishingNewJourney = false;
-        }
-    }
-
-    @Override
     @Step("Wait for iOS Today")
     public void waitForToday() {
+        waitForTodayOr(() -> false);
+    }
+
+    void waitForTodayOr(BooleanSupplier otherDestination) {
         createWait(30).withMessage("iOS Today tab did not open after onboarding").until(webDriver -> {
-            if (dismissFeedbackInvitationIfPresent(this)) return false;
-            if (finishingNewJourney && completeFreshMainSelectionIfPresent()) return false;
+            if (otherDestination.getAsBoolean()) return true;
+            if (new iOSCoachFlowPageObject(driver).closeOptionalFeedbackSurveyIfPresent()) return false;
             if (dismissOptionalEmailWarningIfPresent()) return false;
             new iOSCoachFlowPageObject(driver).closeContentPromoIfPresent();
             new iOSCoachFlowPageObject(driver).closePartnerPromoIfPresent();

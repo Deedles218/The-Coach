@@ -1,5 +1,6 @@
 package tests;
 
+import lib.ui.ios.iOSCoachFlowPageObject;
 import lib.ui.ios.iOSOnboardingPageObject;
 import org.junit.Assert;
 import org.junit.Test;
@@ -15,7 +16,7 @@ public class IOSQuestionnaireLocatorUnitTests {
         Object document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(
                 new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
         return ((NodeList) XPathFactory.newInstance().newXPath().evaluate(
-                iOSOnboardingPageObject.feedbackInvitationCloseLocator().substring(6),
+                iOSCoachFlowPageObject.feedbackInvitationCloseLocator().substring(6),
                 document, XPathConstants.NODESET)).getLength();
     }
 
@@ -29,6 +30,8 @@ public class IOSQuestionnaireLocatorUnitTests {
         Assert.assertEquals(0, invitationCloseButtons(invitation.replace("SHARE FEEDBACK", "CONTINUE")));
         Assert.assertEquals(0, invitationCloseButtons(invitation.replace(close, close + close)));
         Assert.assertEquals(0, invitationCloseButtons(invitation.replace(close, "")));
+        Assert.assertEquals(0, invitationCloseButtons(invitation.replace(close,
+                "<XCUIElementTypeButton label='Submit' visible='true' enabled='true'/>")));
     }
 
     private int matches(boolean question, boolean scale, boolean visible) throws Exception {

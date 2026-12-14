@@ -16,8 +16,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Observes the paired title and module placeholders on iOS.
- * On iPhone 11 both areas sit 16 points above the original simulator layout.
+ * Observes the paired title and module loading placeholders on iOS.
+ * The title and module placeholders were verified in 390 x 848 and 390 x 844 frames.
  * Coordinates scale with the viewport; this is a rendered skeleton oracle, not a spinner detector.
  */
 public final class SimulatorProgramLoadingEvidence {
@@ -31,25 +31,18 @@ public final class SimulatorProgramLoadingEvidence {
         Assert.assertTrue("Loading observation needs before, loading and after frames", frames.length >= 3);
         List<FrameState> states = new ArrayList<>();
         StringBuilder detections = new StringBuilder("Today skeleton: paired title/module placeholders; "
-                + "coordinates normalized to 390x848.\n");
+                + "verified iOS 390x848 and 390x844 layouts.\n");
         int firstSkeleton = -1, lastSkeleton = -1;
         Integer offset = null;
         for (int index = 0; index < frames.length; index++) {
             BufferedImage frame = ImageIO.read(frames[index]);
             Assert.assertNotNull("Unreadable loading frame: " + frames[index], frame);
-            // Lock both regions to one layout for the entire transition.
-            FrameObservation observation = inspect(frame, offset == null ? 0 : offset);
+            // Choose the geometry from the viewport once. Never mix two layouts
+            // or pick a different offset just because a frame looks like a skeleton.
             if (offset == null) {
-                if (observation.state != FrameState.OTHER) {
-                    offset = 0;
-                } else {
-                    FrameObservation compact = inspect(frame, -16);
-                    if (compact.state != FrameState.OTHER) {
-                        offset = -16;
-                        observation = compact;
-                    }
-                }
+                offset = Math.round(frame.getHeight() * 390.0 / frame.getWidth()) == 844 ? -16 : 0;
             }
+            FrameObservation observation = inspect(frame, offset);
             states.add(observation.state);
             detections.append(frames[index].getName()).append(' ').append(observation).append('\n');
             if (observation.state == FrameState.SKELETON) {

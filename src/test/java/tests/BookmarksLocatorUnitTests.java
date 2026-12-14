@@ -23,6 +23,7 @@ public class BookmarksLocatorUnitTests {
     private static final class Screen extends iOSBookmarksPageObject {
         Screen() { super(null); }
         String slide(String text) { return slideText(text); }
+        String readerTitle(String text) { return openedContentTitleFor(text); }
         String card(String title) { return cardFor(title); }
         String indicator(String title) { return dailyPlanCompletionIndicatorFor(title); }
         String category(String title, String category) { return cardCategoryFor(title, category); }
@@ -161,6 +162,35 @@ public class BookmarksLocatorUnitTests {
         close.setAttribute("visible", "true");
         document.getDocumentElement().appendChild(close);
         screen.assertOpenedContentTitle("Saved lesson");
+    }
+
+    @Test
+    public void himReaderAcceptsDifferentCasingOnlyForTheSameTitleInItsHeader() throws Exception {
+        String previousBundle = System.getProperty("ios.bundleId");
+        String xml = "<root><XCUIElementTypeOther>"
+                + "<XCUIElementTypeStaticText name='L-Arginine: key to better performance?' visible='true'/>"
+                + "<XCUIElementTypeButton name='ic outline close' visible='true'/>"
+                + "</XCUIElementTypeOther><XCUIElementTypeOther>"
+                + "<XCUIElementTypeStaticText name='L-Arginine: key to better performance?' visible='true'/>"
+                + "</XCUIElementTypeOther></root>";
+        Object document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(
+                new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        javax.xml.xpath.XPath xpath = XPathFactory.newInstance().newXPath();
+        try {
+            Screen screen = new Screen();
+            System.setProperty("ios.bundleId", "com.vamapps.The-Coach");
+            String title = "L-Arginine: Key to Better Performance?";
+            Assert.assertEquals(1, ((NodeList) xpath.evaluate(screen.readerTitle(title).substring(6),
+                    document, XPathConstants.NODESET)).getLength());
+            Assert.assertEquals(0, ((NodeList) xpath.evaluate(screen.readerTitle("L-Arginine: Key to Better Sleep?")
+                    .substring(6), document, XPathConstants.NODESET)).getLength());
+            System.setProperty("ios.bundleId", "com.vamapps.The-Coach-for-her");
+            Assert.assertEquals(0, ((NodeList) xpath.evaluate(screen.readerTitle(title).substring(6),
+                    document, XPathConstants.NODESET)).getLength());
+        } finally {
+            if (previousBundle == null) System.clearProperty("ios.bundleId");
+            else System.setProperty("ios.bundleId", previousBundle);
+        }
     }
 
     @Test

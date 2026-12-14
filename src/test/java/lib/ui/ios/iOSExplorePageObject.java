@@ -273,10 +273,7 @@ public class iOSExplorePageObject extends ExplorePageObject {
             super.openCustomKegelAndVerifyStartScreen();
             return;
         }
-        revealConfiguredSection("Body Practices");
-        // The heading can already be visible while the carousel is below the tab bar.
-        swipeUpToFindFirstVisibleElement(new String[]{HIM_BODY_PRACTICE_TITLES + "[@visible='true']"},
-                "Body Practices titles are outside the viewport", 4);
+        revealHimBodyPracticeTitles();
         iOSProgramListReader reader = new iOSProgramListReader(driver);
         reader.rewind(HIM_BODY_PRACTICE_TITLES, HIM_BODY_PRACTICES_COLLECTION);
         reader.revealFullCard(HIM_CUSTOM_KEGEL, HIM_BODY_PRACTICES_COLLECTION).click();
@@ -284,16 +281,76 @@ public class iOSExplorePageObject extends ExplorePageObject {
         waitForElementVisible(CUSTOM_KEGEL_START_BUTTON, "Custom Kegel start button is not displayed", 10);
     }
 
-    @Override public void closeCustomKegel() {
+    @Override
+    public void assertMainProgramsRecommendedSection() {
+        if (usesMaleProductionContract() && !isElementVisible(RECOMMENDED_SECTION)) rewindConfiguredCatalog();
+        super.assertMainProgramsRecommendedSection();
+    }
+
+    @Override
+    public void assertBodyPracticesSection() {
+        if (!usesMaleProductionContract()) {
+            super.assertBodyPracticesSection();
+            return;
+        }
+        revealHimBodyPracticeTitles();
+        new iOSProgramListReader(driver).rewind(HIM_BODY_PRACTICE_TITLES, HIM_BODY_PRACTICES_COLLECTION);
+        waitForElementVisible(HIM_BODY_PRACTICE_TITLES + "[@name='Custom Kegel' and @visible='true']",
+                "Custom Kegel is not in Body Practices", 10);
+    }
+
+    @Override
+    public void swipeToAndOpenLastBodyPractice() {
+        if (!usesMaleProductionContract()) {
+            super.swipeToAndOpenLastBodyPractice();
+            return;
+        }
+        revealHimBodyPracticeTitles();
+        iOSProgramListReader reader = new iOSProgramListReader(driver);
+        reader.rewind(HIM_BODY_PRACTICE_TITLES, HIM_BODY_PRACTICES_COLLECTION);
+        List<String> practices = reader.collect(HIM_BODY_PRACTICE_TITLES, HIM_BODY_PRACTICES_COLLECTION, true);
+        Assert.assertEquals("Unexpected last Body Practices card", "Body Scan",
+                practices.get(practices.size() - 1));
+        String bodyScanCard = HIM_BODY_PRACTICE_CARDS + "[XCUIElementTypeStaticText[@name='Body Scan']]";
+        reader.revealFullCard(bodyScanCard, HIM_BODY_PRACTICES_COLLECTION).click();
+        waitForElementVisible(PRACTICE_DETAIL_HEADER, "Practice start screen did not open", 15);
+        waitForElementVisible("id:Body Scan Practice", "Expected practice title is not displayed", 10);
+        waitForElementVisible(PRACTICE_DETAIL_GOAL, "Practice goal is not displayed", 10);
+        waitForElementVisible(PRACTICE_DETAIL_START_BUTTON, "Practice start button is not displayed", 10);
+    }
+
+    @Override
+    public void closePracticeDetails() {
+        if (!usesMaleProductionContract()) {
+            super.closePracticeDetails();
+            return;
+        }
+        closeHimPractice(PRACTICE_DETAIL_HEADER);
+    }
+
+    @Override
+    public void closeCustomKegel() {
         if (!usesMaleProductionContract()) {
             super.closeCustomKegel();
             return;
         }
-        waitForElementAndClick(CUSTOM_KEGEL_CLOSE_BUTTON, "Cannot close Custom Kegel", 10);
-        waitForElementNotVisible(CUSTOM_KEGEL_TITLE, "Custom Kegel remained open", 10);
-        waitForElementVisible(SELECTED_EXPLORE_TAB, "Custom Kegel did not return to Explore", 10);
+        closeHimPractice(CUSTOM_KEGEL_TITLE);
         rewindConfiguredCatalog();
         waitForElementVisible(RECOMMENDED_SECTION, "The program catalog did not return", 10);
+    }
+
+    private void revealHimBodyPracticeTitles() {
+        revealConfiguredSection("Body Practices");
+        // The section header and card images can be visible while all titles
+        // are still clipped below the tab bar.
+        swipeUpToFindFirstVisibleElement(new String[]{HIM_BODY_PRACTICE_TITLES + "[@visible='true']"},
+                "Body Practices titles are outside the viewport", 4);
+    }
+
+    private void closeHimPractice(String detail) {
+        waitForElementAndClick(CUSTOM_KEGEL_CLOSE_BUTTON, "Cannot close the practice", 10);
+        waitForElementNotVisible(detail, "Practice remained open", 10);
+        waitForElementVisible(SELECTED_EXPLORE_TAB, "Practice did not return to Explore", 10);
     }
 
     @Override public void assertConfiguredSectionsAreDisplayed() {

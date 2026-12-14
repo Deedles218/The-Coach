@@ -105,6 +105,17 @@ public class IOSMyProgramsScrollUnitTests {
     }
 
     @Test
+    public void selectingTheAlreadyActiveFixtureProgramReturnsToTheSameDailyPlan() {
+        ScrollDriver driver = new ScrollDriver();
+        IOSMyProgramsPageObject today = new IOSMyProgramsPageObject(driver);
+        today.selectSavedProgram("Sex Is a Skill");
+        Assert.assertFalse(driver.selectorOpen);
+        Assert.assertEquals(1, driver.nativeTaps);
+        Assert.assertEquals("Sex Is a Skill", today.getActiveProgramName());
+        Assert.assertEquals("Stage 1 of 8", today.getCurrentDayLabel());
+    }
+
+    @Test
     public void reachesAnInitiallyOffscreenCtaByScrollingInsideTheList() {
         ScrollDriver driver = new ScrollDriver();
         programsPage(driver).scrollToAddProgram();

@@ -12,6 +12,12 @@ import lib.ui.SubscriptionPageObject;
 import lib.ui.android.AndroidOnboardingPageObject;
 import lib.ui.android.AndroidSubscriptionPageObject;
 import lib.ui.factories.OnboardingPageObjectFactory;
+import lib.ui.ios.IOSEmailReleasePageObject;
+import lib.ui.ios.IOSMyProgramsPageObject;
+import lib.ui.ios.IOSProgramSelectionPageObject;
+import lib.ui.ios.iOSCoachFlowPageObject;
+import lib.ui.ios.iOSOnboardingPageObject;
+import lib.ui.ios.iOSProgramSelectorPageObject;
 import org.junit.Assert;
 import org.junit.Test;
 import org.openqa.selenium.remote.RemoteWebDriver;
@@ -30,7 +36,9 @@ import java.util.*;
 @Epic("Daily Plan")
 @Feature("COA-9549 program switch tooltip")
 public class ProgramSwitchFeatureTests extends CoreTestCase {
+    @org.junit.Rule public final IOSNewUserEmail email = new IOSNewUserEmail();
     private boolean physicalFreshPrepared;
+    private String firstProfile;
     @Override
     protected RemoteWebDriver createDriver() throws Exception {
         Platform platform = Platform.getInstance();
@@ -54,7 +62,22 @@ public class ProgramSwitchFeatureTests extends CoreTestCase {
     private ProgramSwitchFeaturePageObject completeFirstItem(boolean requireAnonymous) {
         ProgramSwitchFeaturePageObject flow = prepareFirstDaily(requireAnonymous);
         flow.assertFirstTooltipAbsent();
-        flow.completeDailyPlanItem(System.getProperty("coach.program.itemTitle"));
+        String item = System.getProperty("coach.program.itemTitle");
+        if (IOSNewUserEmail.supported()) {
+            if (requireAnonymous) {
+                String uid = email.currentProfile();
+                Assert.assertFalse("Reinstall restored the first profile instead of a fresh user", uid.equals(firstProfile));
+                firstProfile = uid;
+            }
+            Assert.assertEquals("First tooltip requires a fresh program", "0%",
+                    new iOSProgramSelectorPageObject(driver).getProgramProgressValue().replaceAll("\\s+", ""));
+            // Starting Point may require this answer before FINISH. Close only the
+            // optional notification prompt on return, leaving the tooltip for assertions.
+            flow.completeDailyPlanItemWithAnswers(item, Collections.singletonMap(
+                    "Are you currently taking anything for premature ejaculation?", "No"));
+        } else {
+            flow.completeDailyPlanItem(item);
+        }
         flow.waitForFirstTooltip();
         return flow;
     }
@@ -101,6 +124,15 @@ public class ProgramSwitchFeatureTests extends CoreTestCase {
                     paywall.assertPurchaseCompleted(finishJourney);
                 } else finishJourney.run(); // Play can restore access after a genuine reinstall.
             } else finishJourney.run();
+        } else if (IOSNewUserEmail.supported()) {
+            iOSOnboardingPageObject onboarding = (iOSOnboardingPageObject) OnboardingPageObjectFactory.get(driver);
+            onboarding.completeNewUserJourneyToPaywall(goal);
+            saveNewOnboardingAccountUserData();
+            IOSEmailReleasePageObject screen = new IOSEmailReleasePageObject(driver, "en", onboarding);
+            String target = System.getProperty("coach.program.target");
+            if (requireAnonymous || target == null) screen.finishNewUserOnboarding();
+            else screen.finishNewUserOnboarding(Collections.singletonList(target));
+            email.continueToToday(screen);
         } else {
             OnboardingPageObjectFactory.get(driver).completeNewUserJourney(goal, this::saveNewOnboardingAccountUserData);
         }
@@ -117,36 +149,62 @@ public class ProgramSwitchFeatureTests extends CoreTestCase {
         } else onboarding.finishNewUserJourneyToToday(secondary, true);
     }
 
+    private void openAndChooseProgram(ProgramSwitchFeaturePageObject flow, String title) {
+        flow.openSelector();
+        if (IOSNewUserEmail.supported()) {
+            IOSMyProgramsPageObject programs = new IOSMyProgramsPageObject(driver);
+            if (programs.isOpen()) {
+                programs.tapSavedProgram(title);
+                return;
+            }
+        }
+        flow.selectProgramForFirstTime(title);
+    }
+
     @Test @Issue("COA-9549")
     public void testFirstTooltipCancelConfirmAndNoRepeat() {
         if (continuationEnabled()) { continueSwitchChecks(); return; }
         ProgramSwitchFeaturePageObject flow = completeFirstItem();
         String target = System.getProperty("coach.program.target");
         Assert.assertNotNull("Configure -Dcoach.program.target to a different available program", target);
+        // On Him iOS the tooltip makes the underlying program header inaccessible.
+        iOSProgramSelectorPageObject selector = IOSNewUserEmail.supported()
+                ? new iOSProgramSelectorPageObject(driver) : null;
+        if (selector != null) {
+            flow.dismissFirstTooltip();
+            selector.returnToTodayAfterProgramOverlay();
+        }
         String original = flow.activeProgram();
         Assert.assertNotEquals("Destination must differ from active program", original, target);
-        flow.dismissFirstTooltip();
+        if (selector == null) flow.dismissFirstTooltip();
 
-        flow.openSelector();
-        flow.selectProgramForFirstTime(target);
+        openAndChooseProgram(flow, target);
         flow.waitForConfirmation();
         flow.cancelConfirmation();
+        if (selector != null) selector.returnToTodayAfterProgramOverlay();
         Assert.assertEquals("Cancel changed the active program", original, flow.activeProgram());
 
-        flow.openSelector();
-        flow.selectProgramForFirstTime(target);
+        openAndChooseProgram(flow, target);
         flow.waitForConfirmation();
         flow.confirmSwitch();
-        flow.waitForProgram(target);
+        if (selector == null) flow.waitForProgram(target);
         flow.waitForSecondTooltip();
         flow.dismissSecondTooltip();
+        if (selector != null) {
+            selector.returnToTodayAfterProgramOverlay();
+            flow.waitForProgram(target);
+        }
 
-        flow.openSelector();
-        flow.selectProgramForFirstTime(original);
+        openAndChooseProgram(flow, original);
         flow.assertConfirmationAbsent();
         flow.waitForProgram(original);
         flow.assertTooltipsAbsent();
         closeAndReopenCoachApplication();
+        if (selector != null) {
+            // A subscription offer can precede Today. Preserve either tooltip as a failure.
+            new IOSProgramSelectionPageObject(driver).closeOptionalStartupPrompts();
+            flow.assertTooltipsAbsent();
+        }
         flow.openToday();
         flow.assertTooltipsAbsent();
     }
@@ -166,6 +224,13 @@ public class ProgramSwitchFeatureTests extends CoreTestCase {
         ProgramSwitchFeaturePageObject flow = completeFirstItem(true);
         flow.dismissFirstTooltip();
         restoreAccountUserData();
+        // TestFlight restores the signed-in profile across reinstall. Only sign out
+        // a profile linked by this test. A dismissible form keeps the anonymous path.
+        if (email.linkedDuringTest(firstProfile)) {
+            Assert.assertTrue("QA profile changed before sign-out", firstProfile.equals(email.currentProfile()));
+            new iOSProgramSelectorPageObject(driver).returnToTodayAfterProgramOverlay();
+            new iOSCoachFlowPageObject(driver).logOutNewUserBeforeReinstall();
+        }
         Assert.assertTrue("Reinstall requires an Appium mobile driver", driver instanceof InteractsWithApps);
         String appId = platform.isAndroid() ? platform.getAndroidAppPackage() : platform.getIOSBundleId();
         String appPath = platform.isAndroid() ? platform.getAndroidAppPath() : platform.getIOSAppPath();
