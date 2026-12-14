@@ -61,6 +61,10 @@ def session(serial, allow_anonymous=False, package="com.vamapps.thecoach"):
     if os.environ.get("COACH_ANDROID_EVIDENCE_PACKAGE"):
         return debug_session(serial, allow_anonymous,
                              additional_sha=os.environ.get("COACH_ANDROID_EVIDENCE_UPDATED_APK_SHA256", ""))
+    return release_session(serial, package, allow_anonymous)
+
+
+def release_session(serial, package, allow_anonymous=False):
     if package not in ("com.vamapps.thecoach", "com.vamapps.thecoach.forher"):
         raise EvidenceError("Unsupported Android release package")
     base = "/data/data/" + package + "/shared_prefs/"
@@ -93,24 +97,28 @@ def session(serial, allow_anonymous=False, package="com.vamapps.thecoach"):
     return uid, token
 
 
+def verify_installed_apk(serial, package, additional_sha=""):
+    expected_sha = os.environ.get("COACH_ANDROID_EVIDENCE_APK_SHA256", "")
+    if package not in ("com.vamapps.thecoach", "com.vamapps.thecoach.forher"):
+        raise EvidenceError("Unsupported Android evidence package")
+    approved_shas = (expected_sha, additional_sha) if additional_sha else (expected_sha,)
+    if not all(re.fullmatch(r"[a-f0-9]{64}", sha) for sha in approved_shas):
+        raise EvidenceError("Bind the reviewed APK SHA-256")
+    paths = adb(serial, "shell", "pm", "path", package).decode().strip().splitlines()
+    if len(paths) != 1 or not paths[0].startswith("package:/data/app/"):
+        raise EvidenceError("Expected one installed APK")
+    actual_sha = adb(serial, "shell", "sha256sum", paths[0][8:]).decode().split()[0]
+    if actual_sha not in approved_shas:
+        raise EvidenceError("Installed APK differs from the reviewed artifact")
+
+
 def debug_session(serial, allow_anonymous=False, *, additional_sha=""):
     # Explicit APK/package binding keeps USB evidence on the requested debug build.
     # The legacy root-emulator reader above remains the default.
     package = os.environ.get("COACH_ANDROID_EVIDENCE_PACKAGE")
-    expected_sha = os.environ.get("COACH_ANDROID_EVIDENCE_APK_SHA256", "")
-    if package not in ("com.vamapps.thecoach", "com.vamapps.thecoach.forher"):
-        raise EvidenceError("Unsupported debug evidence package")
-    approved_shas = (expected_sha, additional_sha) if additional_sha else (expected_sha,)
-    if not all(re.fullmatch(r"[a-f0-9]{64}", sha) for sha in approved_shas):
-        raise EvidenceError("Bind the reviewed debug APK SHA-256")
     from read_android_email_enforcement import installed_build, session as debug_sdk_session
+    verify_installed_apk(serial, package, additional_sha)
     installed_build(serial, package)
-    paths = adb(serial, "shell", "pm", "path", package).decode().strip().splitlines()
-    if len(paths) != 1 or not paths[0].startswith("package:/data/app/"):
-        raise EvidenceError("Expected one installed debug APK")
-    actual_sha = adb(serial, "shell", "sha256sum", paths[0][8:]).decode().split()[0]
-    if actual_sha not in approved_shas:
-        raise EvidenceError("Installed debug APK differs from the reviewed artifact")
     uid, token = debug_sdk_session(serial, package, os.environ.get("COACH_EXPECTED_PROGRAM_UID"))
     payload = token.split(".")[1]
     claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))

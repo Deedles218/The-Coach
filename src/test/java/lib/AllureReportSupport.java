@@ -95,7 +95,7 @@ public final class AllureReportSupport {
             String value = System.getProperty("coach.run." + key);
             if (value != null && !value.trim().isEmpty()) {
                 Allure.addLabels(new io.qameta.allure.model.Label()
-                        .setName(key).setValue(TestData.sanitizeSensitiveData(value)));
+                        .setName(key).setValue(DriverLogCollector.sanitize(value)));
             }
         }
         if (description != null && description.getClassName().startsWith("tests.HW.")) {
@@ -144,7 +144,7 @@ public final class AllureReportSupport {
                 String key = keyValues[i];
                 String value = keyValues[i + 1];
                 if (key != null && !key.trim().isEmpty() && value != null) {
-                    updates.put(key.trim(), TestData.sanitizeSensitiveData(value));
+                    updates.put(key.trim(), DriverLogCollector.sanitize(value));
                 }
             }
             if (updates.isEmpty()) {
@@ -210,6 +210,8 @@ public final class AllureReportSupport {
             try {
                 lifecycle.updateFixture(fixtureUuid, fixture -> {
                     fixture.setStatus(statusFor(failure));
+                    sanitizeParameters(fixture.getParameters());
+                    fixture.setSteps(unwrapAndNormalizeSteps(fixture.getSteps(), fixture.getAttachments()));
                     if (failure != null) {
                         fixture.setStatusDetails(new StatusDetails()
                                 .setMessage(compactFailureMessage(failure))
@@ -311,7 +313,7 @@ public final class AllureReportSupport {
             context.append("Called from test: ").append(formatLocation(testLocation)).append('\n');
         }
         context.append("See the red nested Allure step for the last reported user action.");
-        return context.toString();
+        return DriverLogCollector.sanitize(context.toString());
     }
 
     public static void attachFailureContext(Throwable failure, Description description) {
@@ -373,7 +375,7 @@ public final class AllureReportSupport {
     private static String sanitizedStackTrace(Throwable failure) {
         StringWriter trace = new StringWriter();
         failure.printStackTrace(new PrintWriter(trace));
-        return TestData.sanitizeSensitiveData(trace.toString());
+        return DriverLogCollector.sanitize(trace.toString());
     }
 
     private static StackTraceElement findFailureLocation(Throwable failure, String requestedClass) {
@@ -423,7 +425,7 @@ public final class AllureReportSupport {
         if (rawMessage == null || rawMessage.trim().isEmpty()) {
             return "";
         }
-        String sanitized = TestData.sanitizeSensitiveData(rawMessage);
+        String sanitized = DriverLogCollector.sanitize(rawMessage);
         String compacted = SELENIUM_ENV_TAIL.matcher(sanitized).replaceFirst("").trim();
         return compacted.isEmpty() ? sanitized.trim() : compacted;
     }
@@ -432,9 +434,22 @@ public final class AllureReportSupport {
         if (result == null) {
             return;
         }
+        if (result.getName() != null) result.setName(DriverLogCollector.sanitize(result.getName()));
+        sanitizeParameters(result.getParameters());
         normalizeStatusDetails(result.getStatusDetails());
         result.setSteps(unwrapAndNormalizeSteps(result.getSteps(), result.getAttachments()));
         normalizeEpicsAndLinks(result);
+    }
+
+    private static void sanitizeParameters(List<Parameter> parameters) {
+        if (parameters == null) return;
+        for (Parameter parameter : parameters) {
+            if (parameter == null || parameter.getValue() == null) continue;
+            String name = parameter.getName();
+            boolean secret = name != null && name.matches(
+                    "(?i).*(password|secret|token|email|otp(?:code)?|api[_-]?key|uid|udid|authorization)$");
+            parameter.setValue(secret ? "[redacted]" : DriverLogCollector.sanitize(parameter.getValue()));
+        }
     }
 
     private static void normalizeStatusDetails(StatusDetails details) {
@@ -443,6 +458,9 @@ public final class AllureReportSupport {
         }
         if (details.getMessage() != null && !details.getMessage().isEmpty()) {
             details.setMessage(compactFailureMessage(details.getMessage()));
+        }
+        if (details.getTrace() != null) {
+            details.setTrace(DriverLogCollector.sanitize(details.getTrace()));
         }
     }
 
@@ -455,6 +473,8 @@ public final class AllureReportSupport {
             if (step == null) {
                 continue;
             }
+            if (step.getName() != null) step.setName(DriverLogCollector.sanitize(step.getName()));
+            sanitizeParameters(step.getParameters());
             normalizeStatusDetails(step.getStatusDetails());
             List<StepResult> children = unwrapAndNormalizeSteps(step.getSteps(), step.getAttachments());
             step.setSteps(children);

@@ -828,7 +828,7 @@ abstract public class DailyPlanPageObject extends MainPageObject {
                 10
         );
         Assert.assertTrue("Kegel player sound control is not displayed", this.isKegelPlayerSoundControlDisplayed());
-        this.waitForElementPresent(KEGEL_PLAYER_EXERCISE_TITLE, "Kegel player active exercise title is not displayed", 10);
+        assertKegelPlayerExerciseTitleIsDisplayed();
         this.waitForElementPresent(KEGEL_PLAYER_DIFFICULTY, "Kegel player guide label is not displayed", 10);
         // The current iOS build does not expose the player timer as a visible
         // accessibility element. Player identity and readiness are covered by
@@ -849,6 +849,10 @@ abstract public class DailyPlanPageObject extends MainPageObject {
                 10
         );
         this.assertKegelPlayerPhaseControlsAreDisplayed();
+    }
+
+    protected void assertKegelPlayerExerciseTitleIsDisplayed() {
+        this.waitForElementPresent(KEGEL_PLAYER_EXERCISE_TITLE, "Kegel player active exercise title is not displayed", 10);
     }
 
     protected void assertKegelPlayerPhaseControlsAreDisplayed() {

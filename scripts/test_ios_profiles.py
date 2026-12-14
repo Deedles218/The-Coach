@@ -134,7 +134,7 @@ class IOSProfileTests(unittest.TestCase):
         self.assertFalse(any(argument.startswith("-Dios.app=") for argument in command))
         self.assertIn("-Dios.bundleId=com.vamapps.The-Coach", command)
 
-    def test_preprod_profiles_enable_account_snapshots_by_bundle_id(self):
+    def test_qa_profiles_enable_account_snapshots_by_bundle_id(self):
         for variant, suffix in (("male", ""), ("female", "-for-her")):
             env = dict(ENV, IOS_APP_VARIANT=variant)
             for stage in (None, runner.PROFILES["explore"]["gate"]):
@@ -146,7 +146,7 @@ class IOSProfileTests(unittest.TestCase):
             info = dict(INFO, CFBundleIdentifier="com.vamapps.The-Coach" + suffix)
             command = runner.command_for("explore", {}, env, info, "sim",
                                          Path("/results"), "commit")
-            self.assertFalse(any(arg.startswith("-Dcoach.qa.userdata.enabled=") for arg in command))
+            self.assertIn("-Dcoach.qa.userdata.enabled=true", command)
 
     def test_explicit_snapshot_override_takes_precedence_on_preprod(self):
         info = dict(INFO, CFBundleIdentifier="com.vamapps.preprod.The-Coach")
@@ -208,21 +208,74 @@ class IOSProfileTests(unittest.TestCase):
         self.assertEqual("<redacted> <redacted> <redacted>", runner.redact(
             "  synthetic-uid   synthetic-uid-long synthetic-uid", env, props))
 
+    def test_request_diagnostics_keep_the_status_without_secrets(self):
+        line = runner.redact('HTTP 401 Authorization: Bearer uncached "password":"two words" '
+                             'token=query&n=5 credential-from-env fixture-value',
+                             {"COACH_IOS_QA_ID_TOKEN": "credential-from-env"}, {"coach.secret": "fixture-value"})
+        self.assertIn("HTTP 401", line)
+        self.assertIn("&n=5", line)
+        for value in ("uncached", "words", "query", "credential-from-env", "fixture-value"):
+            self.assertNotIn(value, line)
+
     def test_uid_redaction_does_not_treat_fixture_ids_or_blank_values_as_uids(self):
         env = {"COACH_EXPECTED_ACCOUNT_UID": "  ", "COACH_FIXTURE_ID": "fixture-identifier"}
         props = {"coach.account.uid": "", "coach.fixture.id": "fixture-identifier"}
         self.assertEqual("fixture-identifier  remains readable", runner.redact(
             "fixture-identifier  remains readable", env, props))
 
-    def run_mocked(self, folder, codes):
+    def test_profiles_cannot_disable_execution_or_ignore_failures(self):
+        for key in ("skipTests", "maven.test.skip", "maven.test.failure.ignore", "skipExec"):
+            with self.subTest(key=key), self.assertRaises(runner.PreflightError):
+                runner.properties(["-D" + key])
+            self.assertEqual({key: "false"}, runner.properties(["-D" + key + "=false"]))
+
+    def run_mocked(self, folder, codes, phases=None):
+        attempts = iter(codes)
+        evidence = iter(phases) if phases is not None else None
+
+        def execute_phase(command, *_):
+            code = next(attempts)
+            directory = Path(next(arg.split("=", 1)[1] for arg in command
+                                  if arg.startswith("-Dallure.results.directory=")))
+            statuses = next(evidence) if evidence is not None else ["failed" if code else "passed"]
+            for index, status in enumerate(statuses):
+                result = {"fullName": "tests.Example.test" + str(index), "status": status}
+                if status == "blocked":
+                    result.update(status="skipped", statusDetails={"message": "BLOCKED: session recovery"})
+                (directory / f"{index}-result.json").write_text(json.dumps(result) if status != "torn" else "{")
+            return code
+
         with patch.dict("os.environ", dict(ENV, **KEGEL_ENV), clear=True), \
                 patch.object(runner, "load_app", return_value=(Path("/fixture/Coach.app"), dict(INFO))), \
                 patch.object(runner, "validate_runtime"), \
-                patch.object(runner, "execute", side_effect=codes) as execute, \
+                patch.object(runner, "execute", side_effect=execute_phase) as execute, \
                 contextlib.redirect_stdout(io.StringIO()):
             code = runner.main(["full", "--profiles", "regression,profile", "--results-root", folder]
                                + ["-D" + key + "=" + value for key, value in REGRESSION_PROPERTIES.items()])
         return code, execute, json.loads((Path(folder) / "run-summary.json").read_text())
+
+    def test_zero_exit_without_a_valid_gate_cannot_unlock_regression(self):
+        for gate in ([], ["skipped"], ["passed", "skipped"], ["passed", "torn"], ["broken"], ["unknown"]):
+            with self.subTest(gate=gate), tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()):
+                code, execute, summary = self.run_mocked(folder, [0], [gate])
+                self.assertEqual(1, code)
+                self.assertEqual(1, execute.call_count)
+                record = summary["profiles"]["regression"]
+                self.assertEqual("blocked-by-precondition", record["status"])
+                self.assertEqual(0, record["preflightExit"])
+                self.assertEqual(len(gate), sum(record["preflightCounts"].values()))
+                self.assertNotIn("testsExit", record)
+
+    def test_ordinary_skips_can_accompany_a_pass_but_cannot_hide_missing_or_failed_tests(self):
+        for cases in ([], ["skipped"], ["failed", "passed"], ["passed", "blocked"]):
+            with self.subTest(cases=cases), tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()):
+                code, _, summary = self.run_mocked(folder, [0, 0, 0], [["passed"], cases, ["skipped", "passed"]])
+                self.assertEqual(1, code)
+                self.assertEqual("failed", summary["profiles"]["regression"]["status"])
+                profile = summary["profiles"]["profile"]
+                self.assertEqual("passed", profile["status"])
+                self.assertEqual({"skipped": 1, "passed": 1}, profile["testsCounts"])
+                self.assertGreaterEqual(profile["testsSeconds"], 0)
 
     def test_failed_ui_preflight_blocks_dependent_tests_and_preserves_failure_exit(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -273,7 +326,7 @@ class IOSProfileTests(unittest.TestCase):
         self.assertEqual(2, result.returncode)
         self.assertIn("Broad package discovery", result.stderr)
 
-    def test_raw_simulator_launcher_enables_preprod_snapshots_before_caller_options(self):
+    def test_raw_simulator_launcher_enables_qa_snapshots_before_caller_options(self):
         with tempfile.TemporaryDirectory() as folder:
             tools = Path(folder)
             app = tools / "Coach.app"
@@ -295,7 +348,8 @@ class IOSProfileTests(unittest.TestCase):
             for bundle, expected in (
                     ("com.vamapps.preprod.The-Coach", ["true", "false"]),
                     ("com.vamapps.preprod.The-Coach-for-her", ["true", "false"]),
-                    ("com.vamapps.The-Coach", ["false"])):
+                    ("com.vamapps.The-Coach", ["true", "false"]),
+                    ("com.vamapps.The-Coach-for-her", ["true", "false"])):
                 with self.subTest(bundle=bundle):
                     env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"],
                                IOS_SIMULATOR_APP=str(app), IOS_SIMULATOR_UDID="fixture-device",

@@ -632,6 +632,7 @@ public class iOSCoachFlowPageObject extends CoachFlowPageObject {
     }
 
     private void closePostAuthPopupsIfPresent() {
+        iOSOnboardingPageObject.dismissFeedbackInvitationIfPresent(this);
         closeLoginWalkthroughIfPresent();
         if (preparingExistingProgressAccount) {
             closeExistingAccountOffersIfPresent();

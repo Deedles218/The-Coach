@@ -18,6 +18,7 @@ import lib.ui.DailyPlanPageObject;
 import lib.ui.factories.CoachFlowPageObjectFactory;
 import lib.ui.factories.DailyPlanPageObjectFactory;
 import lib.ui.ios.iOSDailyPlanPageObject;
+import lib.ui.ios.iOSModulesPageObject;
 import lib.ui.ios.iOSProgramSelectorPageObject;
 import org.junit.Assert;
 import org.junit.FixMethodOrder;
@@ -54,8 +55,10 @@ public class DailyPlanTests extends CoreTestCase {
             @Feature(value = "Daily Plan"),
             @Feature(value = "Program arrows")
     })
-    @DisplayName("COA-7961 COA-7985 Daily Plan does not advance to a locked next day")
-    @Description("Verifies that the current Daily Plan stage stays selected after tapping the next-day arrow; closes the locked next-day popup if the build shows it.")
+    @io.qameta.allure.Issue("COA-7961")
+    @io.qameta.allure.Issue("COA-7985")
+    @DisplayName("COA-7961 COA-7985 Daily Plan navigation with unfinished activities")
+    @Description("Verify each day inside the module and the lock at its boundary. For a non-modular plan verify the next-day lock.")
     @Step("Start test test02DailyPlanLockedNextDayAndFirstDayLeftArrow")
     @Severity(value = SeverityLevel.CRITICAL)
     public void test02DailyPlanLockedNextDayAndFirstDayLeftArrow() throws Exception {
@@ -68,22 +71,28 @@ public class DailyPlanTests extends CoreTestCase {
         dailyPlan.openTodayTab();
         onProgramFixture("coach.dailyPlan.lockedDayProgram", "coach.dailyPlan.lockedDay", () -> {
             dailyPlan.assertDailyPlanDaySwitcherIsDisplayed();
+            iOSModulesPageObject modules = null;
             lib.ui.BookmarksPageObject access = null;
             if (Platform.getInstance().isIOS()) {
+                modules = new iOSModulesPageObject(driver);
                 access = lib.ui.factories.BookmarksPageObjectFactory.get(driver);
                 access.assertNoPaywall();
                 String pending = System.getProperty("coach.dailyPlan.lockedDayPendingTitle");
                 if (pending != null) {
                     access.assertDailyPlanItemNotCompleted(pending);
-                    io.qameta.allure.Allure.addAttachment("Unfinished locked-day activity", "application/xml",
+                    io.qameta.allure.Allure.addAttachment("Unfinished Daily Plan activity", "application/xml",
                             TestData.sanitizeSensitiveData(driver.getPageSource()), "xml");
                     new lib.ui.ios.iOSKegelCustomizationPageObject(driver).returnToDayHeader();
-                    io.qameta.allure.Allure.addAttachment("Locked-day fixture before tap",
+                    io.qameta.allure.Allure.addAttachment("Daily Plan fixture before tap",
                             dailyPlan.getActiveProgramName() + "; " + dailyPlan.getCurrentDayLabel()
                                     + "; verified unfinished: " + pending);
                 }
             }
-            dailyPlan.assertRightArrowDoesNotChangeCurrentDayWhenLocked();
+            if (modules != null && modules.hasModuleHeader()) {
+                modules.assertNavigationWithinModule();
+            } else {
+                dailyPlan.assertRightArrowDoesNotChangeCurrentDayWhenLocked();
+            }
             if (access != null) access.assertNoPaywall();
         });
     }

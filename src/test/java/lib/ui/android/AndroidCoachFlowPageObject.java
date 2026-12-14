@@ -453,6 +453,8 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
         checkpointAuthenticatedProfile(email);
         if (isElementPresent(ANDROID_POST_AUTH_QUESTIONNAIRE_MARKER)) {
             completePostLoginGoalsIfPresent();
+        } else if (isPostLoginWorkbookPresent()) {
+            closeStartupPaywalls();
         }
         waitForAuthorizedDashboard();
         waitForLoadingToDisappearIfPresent(TEST_ID_LOADING, "Android authorization loading indicator is still displayed", 30);
@@ -498,17 +500,22 @@ public class AndroidCoachFlowPageObject extends CoachFlowPageObject {
         }
     }
 
-    /** One budget covers Firebase completion and a confirmation sheet that can appear late. */
+    private boolean isPostLoginWorkbookPresent() {
+        return isElementPresent(androidId("tvEworkbook")) && isElementPresent(androidId("btnClose"));
+    }
+
+    /** The workbook can appear immediately after OTP. Checkpoint before handling its offer. */
     protected void waitForAuthenticationDestination() {
         long seconds = Long.parseLong(System.getProperty("coach.android.auth.timeoutSeconds", "75"));
         Assert.assertTrue("coach.android.auth.timeoutSeconds must be between 1 and 180", seconds >= 1 && seconds <= 180);
         final boolean[] confirmationClosed = {false};
         createWait(seconds).withMessage(
-                "Android authorization produced no recognized dashboard, questionnaire, or account error after OTP")
+                "Android authorization produced no dashboard, questionnaire, workbook or account error after OTP")
                 .until(ignored -> {
                     if (isElementPresent(AUTH_TODAY) || isElementPresent(AUTH_EXPLORE)
                             || isElementPresent(ANDROID_POST_AUTH_QUESTIONNAIRE_MARKER)
-                            || isElementPresent(AUTH_VARIANT_ERROR) || isElementPresent(AUTH_VALIDATION_ERROR)) return true;
+                            || isElementPresent(AUTH_VARIANT_ERROR) || isElementPresent(AUTH_VALIDATION_ERROR)
+                            || isPostLoginWorkbookPresent()) return true;
                     if (!confirmationClosed[0] && isElementPresent(AUTH_CONFIRMATION)) {
                         waitForElementAndClick(AUTH_CONFIRMATION_CLOSE,
                                 "Cannot close Android email confirmation screen", 10);

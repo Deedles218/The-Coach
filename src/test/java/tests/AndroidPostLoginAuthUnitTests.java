@@ -34,6 +34,17 @@ public class AndroidPostLoginAuthUnitTests {
         auth.loginWithEmailAndOtp("fixture@example.invalid", "0000");
         Assert.assertEquals(Arrays.asList("otp", "dashboard", "loaded", "today"), auth.actions);
     }
+    @Test public void directWorkbookIsHandledAfterSnapshotAndBeforeDashboardCheck() {
+        Auth auth = new Auth() {
+            @Override public boolean isElementPresent(String locator) {
+                return locator.endsWith("/tvEworkbook") || locator.endsWith("/btnClose");
+            }
+            @Override protected void checkpointAuthenticatedProfile(String email) { actions.add("snapshot"); }
+            @Override protected void closeStartupPaywalls() { actions.add("workbook"); }
+        };
+        auth.loginWithEmailAndOtp("fixture@example.invalid", "0000");
+        Assert.assertEquals(Arrays.asList("otp", "snapshot", "workbook", "dashboard", "loaded", "today"), auth.actions);
+    }
     @Test public void unexpectedQuestionnaireCannotBecomeASuccessfulLogin() {
         Auth auth = new Auth(); auth.rejectGoals = true;
         try { auth.loginWithEmailAndOtp("fixture@example.invalid", "0000"); Assert.fail("Unexpected questionnaire was accepted"); }

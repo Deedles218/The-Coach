@@ -10,24 +10,37 @@ import java.util.List;
 
 /** Shared module behavior; platform subclasses supply observed UI locators. */
 public abstract class ModulesPageObject extends DailyPlanPageObject {
-    protected final String BLOCK, MODULE, STAGE, OLD_DAY;
+    protected final String BLOCK, MODULE, POSITION, UNEXPECTED_LABEL;
+    private final boolean dayLabel;
 
     protected ModulesPageObject(RemoteWebDriver driver, String block, String module, String stage, String oldDay) {
+        this(driver, block, module, stage, oldDay, false);
+    }
+
+    protected ModulesPageObject(RemoteWebDriver driver, String block, String module,
+                                String stage, String day, boolean dayLabel) {
         super(driver);
         BLOCK = block;
         MODULE = module;
-        STAGE = stage;
-        OLD_DAY = oldDay;
+        this.dayLabel = dayLabel;
+        POSITION = dayLabel ? day : stage;
+        UNEXPECTED_LABEL = dayLabel ? stage : day;
+    }
+
+    private ModuleStage parsePosition(WebElement title, WebElement label) {
+        String name = getElementAccessibleName(title);
+        String value = getElementAccessibleName(label);
+        return dayLabel ? ModuleStage.parseDay(name, value) : ModuleStage.parse(name, value);
     }
 
     public ModuleStage position() {
         WebElement title = waitForElementVisible(MODULE, "Module title is absent", 10);
-        WebElement stage = waitForElementVisible(STAGE, "Stage is absent", 10);
-        Assert.assertFalse("Old Day label is visible alongside Stage", isElementVisible(OLD_DAY));
-        return ModuleStage.parse(getElementAccessibleName(title), getElementAccessibleName(stage));
+        WebElement stage = waitForElementVisible(POSITION, dayLabel ? "Day is absent" : "Stage is absent", 10);
+        Assert.assertFalse("Day and Stage must not appear together", isElementVisible(UNEXPECTED_LABEL));
+        return parsePosition(title, stage);
     }
 
-    @Step("Wait for exact module and stage")
+    @Step("Wait for exact module and position")
     public void waitForPosition(ModuleStage expected) {
         createWait(15).ignoring(StaleElementReferenceException.class)
                 .ignoring(NoSuchElementException.class)
@@ -36,12 +49,11 @@ public abstract class ModulesPageObject extends DailyPlanPageObject {
                     // Poll within this single deadline; position() has its own
                     // nested timeout and could abort the outer wait prematurely.
                     WebElement title = driver.findElement(getLocatorByString(MODULE));
-                    WebElement stage = driver.findElement(getLocatorByString(STAGE));
+                    WebElement stage = driver.findElement(getLocatorByString(POSITION));
                     return title.isDisplayed() && stage.isDisplayed()
-                            && expected.equals(ModuleStage.parse(getElementAccessibleName(title),
-                            getElementAccessibleName(stage)));
+                            && expected.equals(parsePosition(title, stage));
                 });
-        Assert.assertFalse("Old Day label is visible alongside Stage", isElementVisible(OLD_DAY));
+        Assert.assertFalse("Day and Stage must not appear together", isElementVisible(UNEXPECTED_LABEL));
         Assert.assertFalse("Unexpected blocking popup after navigation", isElementVisible(LOCKED_MODULE_POPUP_BUTTON));
     }
 
@@ -54,7 +66,7 @@ public abstract class ModulesPageObject extends DailyPlanPageObject {
         return boundary;
     }
 
-    @Step("Blocking popup is visible and current stage is retained")
+    @Step("Blocking popup is visible and current position is retained")
     public void assertBlocked(ModuleStage before) {
         // A visible GOT IT control plus the observed module popup identifies
         // this dialog; no exact content, GIF or Remote Config comparison.
@@ -62,10 +74,10 @@ public abstract class ModulesPageObject extends DailyPlanPageObject {
         waitForElementEnabled(LOCKED_MODULE_POPUP_BUTTON, "GOT IT is unavailable", 10);
         // The underlying header may be inaccessible while the modal is open.
         closeLockedModulePopup();
-        Assert.assertEquals("Blocked transition changed module or stage", before, position());
+        Assert.assertEquals("Blocked transition changed module or position", before, position());
     }
 
-    @Step("Restore the original viewed stage without completing activities")
+    @Step("Restore the original viewed position without completing activities")
     public void restore(ModuleStage original) {
         if (isElementVisible(LOCKED_MODULE_POPUP_BUTTON)) closeLockedModulePopup();
         ModuleStage current = position();
@@ -78,7 +90,7 @@ public abstract class ModulesPageObject extends DailyPlanPageObject {
             waitForPosition(current.at(target));
             current = position();
         }
-        Assert.assertEquals("Original viewed stage was not restored", original, current);
+        Assert.assertEquals("Original viewed position was not restored", original, current);
     }
 
     /** Geometric subset only: accessibility bounds cannot prove glyph clipping,
@@ -88,14 +100,14 @@ public abstract class ModulesPageObject extends DailyPlanPageObject {
         Rectangle block = waitForElementVisible(BLOCK, "Module block is absent", 10).getRect();
         Dimension screen = driver.manage().window().getSize();
         assertContained(new Rectangle(0, 0, screen.height, screen.width), block);
-        List<String> locators = Arrays.asList(MODULE, STAGE, LEFT_SWITCHER_ARROW, RIGHT_SWITCHER_ARROW);
+        List<String> locators = Arrays.asList(MODULE, POSITION, LEFT_SWITCHER_ARROW, RIGHT_SWITCHER_ARROW);
         Rectangle[] bounds = new Rectangle[locators.size()];
         for (int i = 0; i < bounds.length; i++) {
             bounds[i] = waitForElementVisible(locators.get(i), "Header element missing", 10).getRect();
             assertContained(block, bounds[i]);
         }
         for (int i = 0; i < bounds.length; i++) for (int j = i + 1; j < bounds.length; j++) {
-            Assert.assertFalse("Module title, Stage or arrows overlap", overlaps(bounds[i], bounds[j]));
+            Assert.assertFalse("Module title, position or arrows overlap", overlaps(bounds[i], bounds[j]));
         }
     }
 

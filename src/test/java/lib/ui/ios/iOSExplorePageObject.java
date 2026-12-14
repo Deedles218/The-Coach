@@ -36,6 +36,14 @@ public class iOSExplorePageObject extends ExplorePageObject {
             + "/XCUIElementTypeCollectionView//XCUIElementTypeOther["
             + "@name='CoachProgramDetailedManV7Card' and XCUIElementTypeImage"
             + " and XCUIElementTypeStaticText[1][normalize-space(@name)!='' or normalize-space(@label)!='']]";
+    private static final String HIM_BODY_PRACTICES_COLLECTION =
+            "xpath://XCUIElementTypeOther[@name='CoachProgramDetailedSectionViewExploreExerciseVideoCellView'"
+                    + " and XCUIElementTypeStaticText[@name='Body Practices']]/XCUIElementTypeCollectionView";
+    private static final String HIM_BODY_PRACTICE_CARDS = HIM_BODY_PRACTICES_COLLECTION
+            + "//XCUIElementTypeOther[@name='ExploreExerciseVideoCellView']";
+    private static final String HIM_BODY_PRACTICE_TITLES = HIM_BODY_PRACTICE_CARDS + "/XCUIElementTypeStaticText";
+    static final String HIM_CUSTOM_KEGEL = HIM_BODY_PRACTICE_CARDS
+            + "[XCUIElementTypeStaticText[@name='Custom Kegel']]";
     private static final String CURRENT_DETAIL_ROOT = "//XCUIElementTypeOther[XCUIElementTypeScrollView"
             + " and XCUIElementTypeButton[@name='ic outline chevron left' and @visible='true']"
             + " and XCUIElementTypeButton[@name='ic outline settings' and @visible='true']]";
@@ -258,6 +266,34 @@ public class iOSExplorePageObject extends ExplorePageObject {
                 "//XCUIElementTypeStaticText[@visible='true']")))
             viewport.append(text.getText()).append(text.getRect());
         return viewport.toString();
+    }
+
+    @Override public void openCustomKegelAndVerifyStartScreen() {
+        if (!usesMaleProductionContract()) {
+            super.openCustomKegelAndVerifyStartScreen();
+            return;
+        }
+        revealConfiguredSection("Body Practices");
+        // The heading can already be visible while the carousel is below the tab bar.
+        swipeUpToFindFirstVisibleElement(new String[]{HIM_BODY_PRACTICE_TITLES + "[@visible='true']"},
+                "Body Practices titles are outside the viewport", 4);
+        iOSProgramListReader reader = new iOSProgramListReader(driver);
+        reader.rewind(HIM_BODY_PRACTICE_TITLES, HIM_BODY_PRACTICES_COLLECTION);
+        reader.revealFullCard(HIM_CUSTOM_KEGEL, HIM_BODY_PRACTICES_COLLECTION).click();
+        waitForElementVisible(CUSTOM_KEGEL_TITLE, "Custom Kegel start screen did not open", 15);
+        waitForElementVisible(CUSTOM_KEGEL_START_BUTTON, "Custom Kegel start button is not displayed", 10);
+    }
+
+    @Override public void closeCustomKegel() {
+        if (!usesMaleProductionContract()) {
+            super.closeCustomKegel();
+            return;
+        }
+        waitForElementAndClick(CUSTOM_KEGEL_CLOSE_BUTTON, "Cannot close Custom Kegel", 10);
+        waitForElementNotVisible(CUSTOM_KEGEL_TITLE, "Custom Kegel remained open", 10);
+        waitForElementVisible(SELECTED_EXPLORE_TAB, "Custom Kegel did not return to Explore", 10);
+        rewindConfiguredCatalog();
+        waitForElementVisible(RECOMMENDED_SECTION, "The program catalog did not return", 10);
     }
 
     @Override public void assertConfiguredSectionsAreDisplayed() {

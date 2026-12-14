@@ -17,10 +17,10 @@ public class KegelOctoberDataUnitTests {
     }
 
     @Test
-    public void reviewedPreprodKegelFixtureEnablesBackendRestoration() throws Exception {
+    public void reviewedKegelFixturesSelectTheMatchingBackend() throws Exception {
         Map<String, String> previous = new LinkedHashMap<>();
         for (String property : new String[]{"platform", "coach.fixture.environment",
-                "coach.kegelUi.fixture", "coach.qa.userdata.enabled"}) {
+                "coach.kegelUi.fixture", "coach.qa.userdata.enabled", "ios.bundleId"}) {
             previous.put(property, System.getProperty(property));
         }
         try {
@@ -29,9 +29,20 @@ public class KegelOctoberDataUnitTests {
             System.clearProperty("coach.qa.userdata.enabled");
             KegelSnapshotMode mode = new KegelSnapshotMode();
             System.setProperty("coach.kegelUi.fixture", "src/test/resources/kegel/ios-prod-1.16.0.properties");
-            Assert.assertFalse(mode.snapshotEnabled());
+            System.setProperty("ios.bundleId", "com.vamapps.The-Coach");
+            Assert.assertTrue(mode.snapshotEnabled());
+            Assert.assertEquals("prod", mode.accountUserDataEnvironment());
+            System.setProperty("ios.bundleId", "com.vamapps.preprod.The-Coach");
             System.setProperty("coach.kegelUi.fixture", "src/test/resources/kegel/ios-preprod-1.13.29.properties");
             Assert.assertTrue(mode.snapshotEnabled());
+            Assert.assertEquals("preprod", mode.accountUserDataEnvironment());
+            System.setProperty("coach.fixture.environment", "prod");
+            try {
+                mode.snapshotEnabled();
+                Assert.fail("An explicit environment must agree with the Kegel fixture");
+            } catch (IllegalStateException expected) {
+                Assert.assertTrue(expected.getMessage().contains("Kegel fixture"));
+            }
             System.setProperty("coach.qa.userdata.enabled", "false");
             Assert.assertFalse(mode.snapshotEnabled());
         } finally {

@@ -16,8 +16,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Observes the Today loading skeleton used by the current iOS preprod layout.
- * The title and module placeholders were verified in recorded 390 x 848 frames.
+ * Observes the paired title and module placeholders on iOS.
+ * On iPhone 11 both areas sit 16 points above the original simulator layout.
  * Coordinates scale with the viewport; this is a rendered skeleton oracle, not a spinner detector.
  */
 public final class SimulatorProgramLoadingEvidence {
@@ -31,12 +31,25 @@ public final class SimulatorProgramLoadingEvidence {
         Assert.assertTrue("Loading observation needs before, loading and after frames", frames.length >= 3);
         List<FrameState> states = new ArrayList<>();
         StringBuilder detections = new StringBuilder("Today skeleton: paired title/module placeholders; "
-                + "positions scale from the verified iOS 390x848 viewport.\n");
+                + "coordinates normalized to 390x848.\n");
         int firstSkeleton = -1, lastSkeleton = -1;
+        Integer offset = null;
         for (int index = 0; index < frames.length; index++) {
             BufferedImage frame = ImageIO.read(frames[index]);
             Assert.assertNotNull("Unreadable loading frame: " + frames[index], frame);
-            FrameObservation observation = inspect(frame);
+            // Lock both regions to one layout for the entire transition.
+            FrameObservation observation = inspect(frame, offset == null ? 0 : offset);
+            if (offset == null) {
+                if (observation.state != FrameState.OTHER) {
+                    offset = 0;
+                } else {
+                    FrameObservation compact = inspect(frame, -16);
+                    if (compact.state != FrameState.OTHER) {
+                        offset = -16;
+                        observation = compact;
+                    }
+                }
+            }
             states.add(observation.state);
             detections.append(frames[index].getName()).append(' ').append(observation).append('\n');
             if (observation.state == FrameState.SKELETON) {
@@ -44,7 +57,7 @@ public final class SimulatorProgramLoadingEvidence {
                 lastSkeleton = index;
             }
         }
-        String report = detections.toString();
+        String report = detections.append("Vertical offset: ").append(offset).append('\n').toString();
         Files.write(recordedFrames.resolve("loading-evidence.txt"), report.getBytes(StandardCharsets.UTF_8));
         Allure.addAttachment("Today skeleton detections", report);
         if (firstSkeleton >= 0) attach("Today loading skeleton", frames[firstSkeleton].toPath());
@@ -73,13 +86,13 @@ public final class SimulatorProgramLoadingEvidence {
 
     private enum FrameState { CONTENT, SKELETON, OTHER }
 
-    private static FrameObservation inspect(BufferedImage frame) {
+    private static FrameObservation inspect(BufferedImage frame, int offset) {
         Assert.assertTrue("Loading evidence needs a portrait phone viewport", frame.getHeight() > frame.getWidth());
-        Region title = sample(frame, 22, 73, 70, 87);
-        Region titleBackground = sample(frame, 4, 73, 12, 87);
-        Region module = sample(frame, 24, 139, 367, 214);
-        Region moduleLeft = sample(frame, 4, 139, 12, 214);
-        Region moduleRight = sample(frame, 378, 139, 386, 214);
+        Region title = sample(frame, 22, 73 + offset, 70, 87 + offset);
+        Region titleBackground = sample(frame, 4, 73 + offset, 12, 87 + offset);
+        Region module = sample(frame, 24, 139 + offset, 367, 214 + offset);
+        Region moduleLeft = sample(frame, 4, 139 + offset, 12, 214 + offset);
+        Region moduleRight = sample(frame, 378, 139 + offset, 386, 214 + offset);
         double titleContrast = titleBackground.median - title.median;
         double leftContrast = moduleLeft.median - module.median;
         double rightContrast = moduleRight.median - module.median;

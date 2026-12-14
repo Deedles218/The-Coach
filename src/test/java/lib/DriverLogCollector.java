@@ -13,6 +13,9 @@ import java.util.regex.Pattern;
 
 /** Real log records, with Android logcat scoped to the selected app's UID. */
 public final class DriverLogCollector {
+    private static final Pattern PRIVATE_FIELD = Pattern.compile(
+            "(?i)((?:(?:access|refresh|id|auth|firebase)[_-]?token|\\btoken|api[_-]?key|otp|udid|deviceUDID|session[ _-]?id|password)"
+            + "[\"']?\\s*[:=]\\s*)(\"(?:[^\"\\\\\\r\\n]++|\\\\.)*+\"|'[^'\\r\\n]*+'|[^\\s,\"'<>}&]+)");
     private static final int MAX_ENTRIES = 1500;
     private static final Map<RemoteWebDriver, Scope> SCOPES = Collections.synchronizedMap(new WeakHashMap<>());
     private DriverLogCollector() { }
@@ -62,11 +65,9 @@ public final class DriverLogCollector {
         }
         try {
             for (String type : driver.manage().logs().getAvailableLogTypes()) {
-                // App-scoped adb capture also works with skipLogcatCapture and a failed Appium proxy.
-                if (android && ("bugreport".equalsIgnoreCase(type) || "logcat".equalsIgnoreCase(type))) continue;
                 result.append("[log type: ").append(type).append("]\n");
                 try {
-                    result.append(format(driver.manage().logs().get(type)));
+                    result.append(formatRecords(driver.manage().logs().get(type)));
                 } catch (Exception failure) {
                     result.append("Unavailable: ").append(failure.getClass().getSimpleName()).append('\n');
                 }
@@ -78,6 +79,10 @@ public final class DriverLogCollector {
     }
 
     public static String format(Iterable<LogEntry> entries) {
+        return sanitize(formatRecords(entries));
+    }
+
+    private static String formatRecords(Iterable<LogEntry> entries) {
         Deque<String> recent = new ArrayDeque<>();
         for (LogEntry entry : entries) {
             recent.addLast(entry.getTimestamp() + " " + entry.getLevel() + " " + entry.getMessage() + "\n");
@@ -85,7 +90,7 @@ public final class DriverLogCollector {
         }
         StringBuilder result = new StringBuilder();
         for (String line : recent) result.append(line);
-        return sanitize(result.toString());
+        return result.toString();
     }
 
     private static String[] androidTarget(RemoteWebDriver driver) {
@@ -145,14 +150,27 @@ public final class DriverLogCollector {
     }
 
     public static String sanitize(String text) {
-        return TestData.sanitizeSensitiveData(text)
+        String sanitized = TestData.sanitizeSensitiveData(text);
+        // Preserve XML/JSON quoting when a password contains spaces.
+        Matcher fields = PRIVATE_FIELD.matcher(sanitized);
+        StringBuffer output = new StringBuffer();
+        while (fields.find()) {
+            String value = fields.group(2);
+            if (fields.group(1).matches("(?i)password.*") && value.matches("(?i)[\"']?(?:true|false)[\"']?")) {
+                continue; // Android XML accessibility flags.
+            }
+            char first = value.charAt(0);
+            String quote = first == '"' || first == '\'' ? String.valueOf(first) : "";
+            fields.appendReplacement(output, "$1" + quote + "[redacted]" + quote);
+        }
+        fields.appendTail(output);
+        return output.toString()
+                .replaceAll("(?i)(Authorization[\"']?\\s*[:=]\\s*[\"']?Basic\\s+)[^\\s,\"'<>}]+", "$1[redacted-token]")
                 .replaceAll("(?<![\\w.+%+-])[\\w.+%+-]++@[\\w.-]++", "<redacted-email>")
                 .replaceAll("\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+", "[redacted-jwt]")
                 .replaceAll("(?i)(Bearer|FirebaseToken)\\s+[^\\s\\\"'<>]+", "$1 [redacted-token]")
                 .replaceAll("(?i)(about user\\s*\\()[^)]*(\\))", "$1[redacted-uid]$2")
                 .replaceAll("(?i)((?:user[_-]?id|localId|firebase[_-]?uid|uid)[\\\"']?\\s*[:=]\\s*[\\\"']?)[A-Za-z0-9_-]{20,128}", "$1[redacted-uid]")
-                .replaceAll("(?i)((?:refresh[_-]?token|access[_-]?token|id[_-]?token|otp)[\\\"']?\\s*[:=]\\s*[\\\"']?)[^\\s,\\\"'<>}]+", "$1[redacted]")
-                .replaceAll("(?i)(password[\\\"']?\\s*[:=]\\s*[\\\"']?)(?!(?:true|false)(?:[\\s,\\\"'<>}]|$))[^\\s,\\\"'<>}]+", "$1[redacted]")
                 .replaceAll("(?i)((?:security.?code|verification.?code|code|text)[\\\"']?\\s*[:=]\\s*[\\\"']?)[0-9]{4}(?![0-9])", "$1[redacted-otp]");
     }
 }

@@ -239,16 +239,30 @@ public class CoreTestCase {
         return configured == null ? accountUserDataEnabledByDefault() : Boolean.parseBoolean(configured);
     }
 
-    protected boolean accountUserDataEnabledByDefault() {
+    /** A prebuilt profile describes fixture setup, not its backend. */
+    protected String accountUserDataEnvironment() {
         String environment = TestData.configuredFixtureEnvironment();
-        if (environment != null) return "preprod".equalsIgnoreCase(environment);
+        if (environment == null || "prebuilt".equalsIgnoreCase(environment)) return null;
+        return environment.toLowerCase(Locale.ROOT);
+    }
+
+    protected boolean accountUserDataEnabledByDefault() {
+        String environment = accountUserDataEnvironment();
+        if (environment != null) {
+            if (!"prod".equals(environment) && !"preprod".equals(environment)) return false;
+            if (Platform.getInstance().isIOS()) {
+                String installed = AccountUserDataSnapshot.iosEnvironment(driver);
+                if (installed != null && !installed.equals(environment)) {
+                    throw new IllegalStateException("QA environment differs from the installed iOS bundle");
+                }
+            }
+            return true;
+        }
         if (Platform.getInstance().isAndroid()) {
             String reviewedApk = System.getenv("COACH_ANDROID_EVIDENCE_APK_SHA256");
             return reviewedApk != null && !reviewedApk.isEmpty();
         }
-        if (!Platform.getInstance().isIOS()) return false;
-        String bundle = AccountUserDataSnapshot.iosAccountBundle(driver);
-        return "com.vamapps.preprod.The-Coach".equals(bundle) || "com.vamapps.preprod.The-Coach-for-her".equals(bundle);
+        return Platform.getInstance().isIOS() && AccountUserDataSnapshot.iosEnvironment(driver) != null;
     }
 
     /** Call after a scenario starts from Welcome and creates its own anonymous profile. */
@@ -276,7 +290,8 @@ public class CoreTestCase {
         if (!accountUserDataEnabled()) return;
         Assert.assertTrue("A freshly installed Android app must own this anonymous profile",
                 Platform.getInstance().isFreshAndroidInstallConfigured());
-        accountSnapshots.computeIfAbsent("fresh-android", ignored -> AccountUserDataSnapshot.saveFreshAndroid(driver));
+        accountSnapshots.computeIfAbsent("fresh-android",
+                ignored -> AccountUserDataSnapshot.saveFreshAndroid(driver, accountUserDataEnvironment()));
     }
 
     private void saveAccountUserData(RemoteWebDriver session, String email, String uid) {
@@ -292,7 +307,8 @@ public class CoreTestCase {
         }
         String account = expectedEmail.isEmpty() ? expectedUid : expectedEmail;
         if (!accountSnapshots.containsKey(account)) {
-            accountSnapshots.put(account, AccountUserDataSnapshot.save(session, expectedEmail, expectedUid));
+            accountSnapshots.put(account, AccountUserDataSnapshot.save(
+                    session, expectedEmail, expectedUid, accountUserDataEnvironment()));
         }
     }
 
@@ -311,7 +327,7 @@ public class CoreTestCase {
                 snapshot.restore();
             } catch (RuntimeException failure) {
                 if (recovery == null) {
-                    recovery = new SessionStateRecoveryException("The preprod QA account snapshot could not be restored", failure);
+                    recovery = new SessionStateRecoveryException("The QA account snapshot could not be restored", failure);
                 } else {
                     recovery.addSuppressed(failure);
                 }
@@ -415,7 +431,7 @@ public class CoreTestCase {
             if (!visited.add(current)) continue;
             if (current instanceof SessionStateRecoveryException) {
                 BLOCKED_TEST_CLASSES.putIfAbsent(description.getClassName(),
-                        TestData.sanitizeSensitiveData(current.getMessage()));
+                        DriverLogCollector.sanitize(current.getMessage()));
                 return;
             }
             if (current.getCause() != null) pending.add(current.getCause());
@@ -452,6 +468,10 @@ public class CoreTestCase {
             }
         }
         return false;
+    }
+
+    protected final boolean currentTestHasAnnotation(Class<? extends java.lang.annotation.Annotation> type) {
+        return activeDescription != null && activeDescription.getAnnotation(type) != null;
     }
 
     protected boolean isPlatformSupported() {
@@ -734,7 +754,7 @@ public class CoreTestCase {
     private void attachArtifactCaptureError(String artifact, Exception failure) {
         String message = "Could not capture " + artifact + ": "
                 + failure.getClass().getSimpleName() + ": "
-                + TestData.sanitizeSensitiveData(failure.getMessage());
+                + DriverLogCollector.sanitize(failure.getMessage());
         System.err.println(message);
         addAllureAttachment(
                 "Failure artifact capture note",
@@ -803,7 +823,7 @@ public class CoreTestCase {
         properties.setProperty("Test isolation", TestData.testIsolationMode());
         for (String key : new String[]{"runProfile", "appVersion", "appBuild", "testGitSha", "testGitDirty", "resetPolicy", "appVariant"}) {
             String value = System.getProperty("coach.run." + key);
-            if (value != null) properties.setProperty(key, TestData.sanitizeSensitiveData(value));
+            if (value != null) properties.setProperty(key, DriverLogCollector.sanitize(value));
         }
         setEnvironmentCapability(properties, "noReset", "appium:noReset", "noReset");
         setEnvironmentCapability(properties, "fullReset", "appium:fullReset", "fullReset");

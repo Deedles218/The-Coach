@@ -19,6 +19,7 @@ import org.junit.Test;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Feature("October reviewed mobile UI cases")
@@ -26,9 +27,17 @@ public class KegelOctoberCasesTests extends CoreTestCase {
     private KegelCasePageObject preparedUi;
 
     @Override
-    protected boolean accountUserDataEnabledByDefault() {
-        return super.accountUserDataEnabledByDefault()
-                || preparedUi != null && "preprod".equalsIgnoreCase(preparedUi.required("environment"));
+    protected String accountUserDataEnvironment() {
+        String configured = super.accountUserDataEnvironment();
+        if (preparedUi == null) return configured;
+        String fixture = preparedUi.required("environment").toLowerCase(Locale.ROOT);
+        if (!"prod".equals(fixture) && !"preprod".equals(fixture)) {
+            throw new IllegalStateException("Unknown Kegel fixture environment");
+        }
+        if (configured != null && !configured.equals(fixture)) {
+            throw new IllegalStateException("Kegel fixture and requested QA environment differ");
+        }
+        return fixture;
     }
 
     protected final KegelCasePageObject prepareKegelUi() throws IOException {
@@ -123,6 +132,17 @@ public class KegelOctoberCasesTests extends CoreTestCase {
             Assert.assertEquals("Adding from an empty list must create exactly one exercise", 1, ui.snapshot().size());
             ui.assertStartEnabled(true);
         }, () -> restoreCustomWorkout(ui, before));
+        // Explore does not require switching the restored profile back to a test program.
+        if (hasAccountUserDataSnapshot() && ui.opensCustomWorkoutFromExplore()) {
+            restoreAccountUserDataAndReopen();
+            ui.openWorkout(true);
+            List<Exercise> restored = ui.snapshot();
+            if (!before.equals(restored)) {
+                // Preserve the mismatch even if UI recovery succeeds.
+                runRestoring(() -> Assert.assertEquals("COA-9950 did not restore the Custom Kegel list",
+                        before, restored), () -> ui.restore(before));
+            }
+        }
     }
 
     @Test

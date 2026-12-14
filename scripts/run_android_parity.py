@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import time
+from mobile_log import log_redactor
 from run_test_model_local import ROOT, keychain, MODULES_PREMIUM_SERVICE
 
 SUITES = {
@@ -101,17 +102,22 @@ def main():
     reviewed_sha = env.get("COACH_ANDROID_EVIDENCE_APK_SHA256")
     updated_sha = env.pop("COACH_ANDROID_EVIDENCE_UPDATED_APK_SHA256", None)
     fixture_environment = env.get("COACH_FIXTURE_ENVIRONMENT")
-    if args.suite == "update" and (updated_sha or (fixture_environment or "").lower() == "preprod"):
-        if fixture_environment is not None and fixture_environment.lower() != "preprod":
-            parser.error("Reviewed preprod update APKs require COACH_FIXTURE_ENVIRONMENT=preprod")
+    environment = (fixture_environment or "").lower()
+    if args.suite == "update" and (updated_sha or environment in ("preprod", "prod")):
+        if fixture_environment is not None and environment not in ("preprod", "prod"):
+            parser.error("Reviewed update APKs require COACH_FIXTURE_ENVIRONMENT=preprod or prod")
         require_reviewed_apk(parser, args.old_apk, reviewed_sha)
         require_reviewed_apk(parser, args.new_apk, updated_sha)
-        env.update(COACH_FIXTURE_ENVIRONMENT="preprod",
-                   COACH_ANDROID_EVIDENCE_PACKAGE=APP_VARIANTS[args.variant][0],
+        env.update(COACH_FIXTURE_ENVIRONMENT=environment or "preprod",
                    COACH_ANDROID_EVIDENCE_UPDATED_APK_SHA256=updated_sha)
-    elif args.suite != "update" and reviewed_sha and fixture_environment is None:
+        if env["COACH_FIXTURE_ENVIRONMENT"] == "preprod":
+            env["COACH_ANDROID_EVIDENCE_PACKAGE"] = APP_VARIANTS[args.variant][0]
+        else:
+            # The separate update reader selects preprod when this debug override is present.
+            env.pop("COACH_ANDROID_EVIDENCE_PACKAGE", None)
+    elif args.suite != "update" and (environment in ("preprod", "prod") or (reviewed_sha and fixture_environment is None)):
         require_reviewed_apk(parser, args.new_apk, reviewed_sha)
-        env["COACH_FIXTURE_ENVIRONMENT"] = "preprod"
+        env["COACH_FIXTURE_ENVIRONMENT"] = environment or "preprod"
     missing_environment = [name for name in SUITE_ENV_REQUIREMENTS.get(args.suite, ())
                            if not os.environ.get(name)]
     if missing_environment:
@@ -188,14 +194,14 @@ def main():
     start = time.time()
     archive = ROOT / "target" / ("android-parity-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     archive.mkdir(parents=True, exist_ok=False)
+    safe_output = log_redactor(env)
     with (archive / "run.log").open("w") as log:
         process = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         for line in process.stdout:
-            for field in ("email", "otp", "uid"):
-                if record.get(field): line = line.replace(record[field], "<redacted>")
+            line = safe_output(line)
             log.write(line); log.flush(); print(line, end="", flush=True)
         code = process.wait()
-    for directory in ("surefire-reports", "screenshots", "page-source"):
+    for directory in ("surefire-reports", "screenshots", "page-source", "appium-logs", "allure-results"):
         for source in (ROOT / "target" / directory).glob("*"):
             if source.is_file() and source.stat().st_mtime >= start:
                 destination = archive / directory / source.name
@@ -207,13 +213,17 @@ def main():
 
 def require_reviewed_apk(parser, apk, expected_sha):
     if not expected_sha or not re.fullmatch(r"[a-f0-9]{64}", expected_sha):
-        parser.error("Set the reviewed preprod APK SHA-256 for each tested build")
+        parser.error("Set the reviewed APK SHA-256 for each tested build")
     if apk is None:
         return  # The device reader verifies an already-installed APK before accessing its session.
     if not apk.is_file():
         parser.error("APK does not exist: " + str(apk))
-    if hashlib.sha256(apk.read_bytes()).hexdigest() != expected_sha:
-        parser.error("The supplied APK differs from the reviewed preprod artifact")
+    digest = hashlib.sha256()
+    with apk.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    if digest.hexdigest() != expected_sha:
+        parser.error("The supplied APK differs from the reviewed artifact")
 
 
 if __name__ == "__main__":

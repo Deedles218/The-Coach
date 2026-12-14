@@ -11,12 +11,14 @@ import io.qameta.allure.SeverityLevel;
 import io.qameta.allure.Step;
 import io.qameta.allure.junit4.DisplayName;
 import lib.CoreTestCase;
+import lib.ModuleStage;
 import lib.Platform;
 import lib.TestData;
 import lib.UpdateEvidence;
 import lib.ui.CoachFlowPageObject;
 import lib.ui.DailyPlanPageObject;
 import lib.ui.ExplorePageObject;
+import lib.ui.ios.iOSModulesPageObject;
 import lib.ui.factories.CoachFlowPageObjectFactory;
 import lib.ui.factories.DailyPlanPageObjectFactory;
 import lib.ui.factories.ExplorePageObjectFactory;
@@ -146,6 +148,7 @@ public class ReleaseSmokeTests extends CoreTestCase {
         dailyPlan.openTodayTab();
         String program = dailyPlan.getActiveProgramName();
         String day = dailyPlan.getCurrentDayLabel();
+        ModuleStage legacyStage = iOSModulesPageObject.legacyStageBeforeUpdate(driver, day);
         String progress = dailyPlan.getProgramProgressValue();
         java.util.Map<String,Object> beforeAccount = UpdateEvidence.account();
         UpdateEvidence.attachBuild("ios before update", (String)oldBuild.get("CFBundleShortVersionString"), (String)oldBuild.get("CFBundleVersion"));
@@ -158,13 +161,22 @@ public class ReleaseSmokeTests extends CoreTestCase {
         dailyPlan.openTodayTab();
         dailyPlan.assertDailyPlanDaySwitcherIsDisplayed();
         Assert.assertEquals("Update changed selected program", program, dailyPlan.getActiveProgramName());
-        Assert.assertEquals("Update changed viewed day", day, dailyPlan.getCurrentDayLabel());
+        assertUpdatedPosition(dailyPlan, day, legacyStage);
         Assert.assertEquals("Update changed progress", progress, dailyPlan.getProgramProgressValue());
         dailyPlan.assertDailyPracticeIsDisplayed();
         UpdateEvidence.assertAccountPreserved(beforeAccount, UpdateEvidence.account());
         Assert.assertEquals("New CFBundleVersion was not installed", newBuild.get("CFBundleVersion"),
                 UpdateEvidence.installedIOSBuild().get("CFBundleVersion"));
         UpdateEvidence.attachBuild("ios after update", (String)newBuild.get("CFBundleShortVersionString"), (String)newBuild.get("CFBundleVersion"));
+    }
+
+    private void assertUpdatedPosition(DailyPlanPageObject today, String day, ModuleStage legacyStage) {
+        if (legacyStage == null) {
+            Assert.assertEquals("Update changed viewed day", day, today.getCurrentDayLabel());
+        } else {
+            Assert.assertEquals("Update changed the module, day or number of days",
+                    legacyStage, new iOSModulesPageObject(driver).position());
+        }
     }
 
     private void updateThroughTestFlight() throws Exception {
@@ -182,6 +194,7 @@ public class ReleaseSmokeTests extends CoreTestCase {
             DailyPlanPageObject today = DailyPlanPageObjectFactory.get(driver);
             String program = today.getActiveProgramName();
             String day = today.getCurrentDayLabel();
+            ModuleStage legacyStage = iOSModulesPageObject.legacyStageBeforeUpdate(driver, day);
             String progress = today.getProgramProgressValue();
 
             lib.TestFlightHandoff.perform(driver, "install-rc");
@@ -195,7 +208,7 @@ public class ReleaseSmokeTests extends CoreTestCase {
             coach.assertMainTabsAreDisplayed();
             today.assertDailyPlanDaySwitcherIsDisplayed();
             Assert.assertEquals("TestFlight update changed selected program", program, today.getActiveProgramName());
-            Assert.assertEquals("TestFlight update changed viewed day", day, today.getCurrentDayLabel());
+            assertUpdatedPosition(today, day, legacyStage);
             Assert.assertEquals("TestFlight update changed progress", progress, today.getProgramProgressValue());
             today.assertDailyPracticeIsDisplayed();
             coach.openProfile();

@@ -9,10 +9,12 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime
 import urllib.request
 
-from read_ios_email_enforcement import BUNDLES, PREPROD_HOST
+from mobile_log import log_redactor
+from read_ios_email_enforcement import BUNDLES
 
 ROOT = Path(__file__).resolve().parents[1]
 EXISTING = ("COACH_EXISTING_PROGRESS_EMAIL", "COACH_EXISTING_PROGRESS_OTP")
@@ -108,6 +110,8 @@ def properties(arguments):
     if values.get("platform", "ios") != "ios":
         raise PreflightError("The iOS launcher requires platform=ios")
     for key in values:
+        if key in ("skipTests", "maven.test.skip", "maven.test.failure.ignore", "skipExec") and values[key].lower() != "false":
+            raise PreflightError("Managed profiles must run tests and propagate failures")
         if key.startswith("coach.run.") or key == "allure.results.directory":
             raise PreflightError("The launcher owns run metadata and Allure directories; use --results-root")
     return values
@@ -145,16 +149,7 @@ def environment_for(variant, supplied, props):
 
 
 def redact(text, env, props=None):
-    secrets = [value for key, value in env.items()
-               if key.upper().endswith(("_EMAIL", "_OTP", "_LINK", "_UID")) and len(value.strip()) > 1]
-    for key, value in (props or {}).items():
-        if key.lower().endswith((".email", ".otp", ".link", ".uid")) and len(value.strip()) > 1:
-            secrets.append(value)
-    # The preflight trims configured identifiers; redact both forms, longest first.
-    secrets = {secret for value in secrets for secret in (value, value.strip()) if len(secret) > 1}
-    for secret in sorted(secrets, key=len, reverse=True):
-        text = text.replace(secret, "<redacted>")
-    return re.sub(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "<redacted-email>", text)
+    return log_redactor(env, props)(text)
 
 
 def configured(props, env, key, variable=None, default=None):
@@ -274,8 +269,7 @@ def command_for(name, props, env, info, device, results, git_sha, selector=None)
         controlled["ios.isHeadless"] = props.get("ios.isHeadless", env.get("IOS_IS_HEADLESS", "true"))
     values = dict(props)
     values.update(controlled)
-    host, _ = BUNDLES.get(info["CFBundleIdentifier"], (None, None))
-    if host == PREPROD_HOST:
+    if info["CFBundleIdentifier"] in BUNDLES:
         values.setdefault("coach.qa.userdata.enabled", "true")
     arguments = ["-D" + key + "=" + value for key, value in values.items()]
     if profile["mode"] == "installed":
@@ -284,12 +278,13 @@ def command_for(name, props, env, info, device, results, git_sha, selector=None)
 
 
 def execute(command, env, log_path, props):
+    safe_output = log_redactor(env, props)
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, text=True)
         try:
             for line in process.stdout:
-                safe_line = redact(line, env, props)
+                safe_line = safe_output(line)
                 log.write(safe_line)
                 log.flush()
                 print(safe_line, end="", flush=True)
@@ -298,6 +293,23 @@ def execute(command, env, log_path, props):
             process.terminate()
             process.wait()
             raise
+
+
+def phase_counts(directory):
+    """Inspect every attempt in this fresh directory, including broken output."""
+    counts = {}
+    for path in directory.glob("*-result.json"):
+        try:
+            result = json.loads(path.read_text(encoding="utf-8"))
+            status = result.get("status") if isinstance(result, dict) and result.get("fullName") else None
+            if status not in ("passed", "skipped", "failed", "broken"):
+                status = "invalid"
+            elif status == "skipped" and "BLOCKED:" in str(result.get("statusDetails")):
+                status = "blocked"
+        except (OSError, ValueError):
+            status = "invalid"
+        counts[status] = counts.get(status, 0) + 1
+    return counts
 
 
 def generate_report(allure, results, report, history=None):
@@ -420,6 +432,7 @@ def main(argv=None):
                 print("Running " + name + "/" + phase, flush=True)
                 records[name]["status"] = "running-" + phase
                 save_summary()
+                started = time.monotonic()
                 try:
                     code = execute(command, env, folder / (phase + ".log"), props)
                 except KeyboardInterrupt:
@@ -428,8 +441,15 @@ def main(argv=None):
                     save_summary()
                     raise
                 records[name][phase + "Exit"] = code
+                records[name][phase + "Seconds"] = round(time.monotonic() - started, 3)
+                counts = phase_counts(result_dir)
+                records[name][phase + "Counts"] = counts
                 save_summary()
-                if code:
+                # Suites may include inapplicable cases. Every prerequisite must actually pass.
+                allowed = {"passed", "skipped"} if phase == "tests" else {"passed"}
+                if code or not counts.get("passed") or set(counts) - allowed:
+                    if not code:
+                        print(f"{name}/{phase}: insufficient or unsuccessful Allure results {counts}", file=sys.stderr)
                     records[name]["status"] = "blocked-by-precondition" if phase != "tests" else "failed"
                     exit_code = 1
                     break

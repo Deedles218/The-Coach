@@ -24,6 +24,22 @@ import java.util.Map;
 
 /** Replays the observed sheet/list structure without a device or account. */
 public class IOSMyProgramsScrollUnitTests {
+    @Test public void currentSheetMeasuresTheFirstCardWithoutScrollingToTheEnd() {
+        ScrollDriver driver = new ScrollDriver();
+        driver.programRows = true;
+        lib.ui.ios.iOSProgramSelectorPageObject page = new lib.ui.ios.iOSProgramSelectorPageObject(driver);
+        Assert.assertEquals(380, page.firstCardBounds().y);
+        page.assertActiveProgramIsFirst("Sex Is a Skill");
+        Assert.assertEquals(0, driver.contentOffset);
+    }
+
+    @Test(expected = AssertionError.class)
+    public void currentSheetDoesNotAcceptTheSecondProgramAsFirst() {
+        ScrollDriver driver = new ScrollDriver();
+        driver.programRows = true;
+        new lib.ui.ios.iOSProgramSelectorPageObject(driver).assertActiveProgramIsFirst("Keep It Hard");
+    }
+
     @Test
     public void onboardingTodayClosesTheObservedMyProgramsWithoutChangingThePlan() {
         ScrollDriver driver = new ScrollDriver();
@@ -82,7 +98,7 @@ public class IOSMyProgramsScrollUnitTests {
     @Test
     public void returnsToTheOriginalRowsAfterScrollingInBothDirections() {
         ScrollDriver driver = new ScrollDriver();
-        new IOSMyProgramsPageObject(driver).scrollListDownAndBack("Sex Is a Skill");
+        programsPage(driver).scrollListDownAndBack("Sex Is a Skill");
         Assert.assertEquals(0, driver.contentOffset);
         Assert.assertEquals(1, driver.reverseGestures);
         Assert.assertTrue(driver.selectorOpen);
@@ -91,7 +107,7 @@ public class IOSMyProgramsScrollUnitTests {
     @Test
     public void reachesAnInitiallyOffscreenCtaByScrollingInsideTheList() {
         ScrollDriver driver = new ScrollDriver();
-        new IOSMyProgramsPageObject(driver).scrollToAddProgram();
+        programsPage(driver).scrollToAddProgram();
         Assert.assertEquals(1, driver.gestures);
         Assert.assertEquals(0, driver.sheetOffset);
     }
@@ -99,7 +115,7 @@ public class IOSMyProgramsScrollUnitTests {
     @Test
     public void addProgramRevealsTheCtaAndOpensAllPrograms() {
         ScrollDriver driver = new ScrollDriver();
-        new IOSMyProgramsPageObject(driver).openCatalogFromAddProgram();
+        programsPage(driver).openCatalogFromAddProgram();
         Assert.assertEquals(1, driver.gestures);
         Assert.assertTrue(driver.catalogOpen);
         Assert.assertFalse(driver.selectorOpen);
@@ -109,7 +125,7 @@ public class IOSMyProgramsScrollUnitTests {
     public void aReportedVisibleButClippedCtaStillRequiresFurtherScrolling() {
         ScrollDriver driver = new ScrollDriver();
         driver.ctaY = 1000;
-        new IOSMyProgramsPageObject(driver).scrollToAddProgram();
+        programsPage(driver).scrollToAddProgram();
         Assert.assertEquals(2, driver.gestures);
     }
 
@@ -118,7 +134,7 @@ public class IOSMyProgramsScrollUnitTests {
         ScrollDriver driver = new ScrollDriver();
         driver.ctaY = 700;
         try {
-            new IOSMyProgramsPageObject(driver).scrollListDownAndBack("Sex Is a Skill");
+            programsPage(driver).scrollListDownAndBack("Sex Is a Skill");
             Assert.fail("An already visible CTA cannot demonstrate scrolling");
         } catch (AssertionError expected) {
             Assert.assertTrue(expected.getMessage(), expected.getMessage().contains("fixture is too short"));
@@ -131,7 +147,7 @@ public class IOSMyProgramsScrollUnitTests {
         ScrollDriver driver = new ScrollDriver();
         driver.moveSheet = true;
         try {
-            new IOSMyProgramsPageObject(driver).scrollToAddProgram();
+            programsPage(driver).scrollToAddProgram();
             Assert.fail("Moving the sheet must not satisfy the list-scroll oracle");
         } catch (AssertionError expected) {
             Assert.assertTrue(expected.getMessage(), expected.getMessage().contains("sheet moved"));
@@ -142,7 +158,7 @@ public class IOSMyProgramsScrollUnitTests {
     public void movementOfTextOutsideTheSelectorCannotProveListScrolling() {
         ScrollDriver driver = new ScrollDriver();
         driver.moveOutsideOnly = true;
-        new IOSMyProgramsPageObject(driver).scrollToAddProgram();
+        programsPage(driver).scrollToAddProgram();
     }
 
     @Test
@@ -150,7 +166,7 @@ public class IOSMyProgramsScrollUnitTests {
         ScrollDriver driver = new ScrollDriver();
         driver.otherApplication = true;
         try {
-            new IOSMyProgramsPageObject(driver).openProgramSelector();
+            programsPage(driver).openProgramSelector();
             Assert.fail("The selector action cannot touch another application");
         } catch (AssertionError expected) {
             Assert.assertTrue(expected.getMessage(), expected.getMessage().contains("foreground application"));
@@ -163,7 +179,7 @@ public class IOSMyProgramsScrollUnitTests {
         ScrollDriver driver = new ScrollDriver();
         driver.nativeHeader = true;
         driver.selectorOpen = false;
-        new IOSMyProgramsPageObject(driver).openProgramSelector();
+        programsPage(driver).openProgramSelector();
         Assert.assertEquals(164, ((Number) driver.lastTap.get("x")).intValue());
         Assert.assertEquals(68, ((Number) driver.lastTap.get("y")).intValue());
         Assert.assertEquals(1, driver.nativeTaps);
@@ -247,7 +263,7 @@ public class IOSMyProgramsScrollUnitTests {
         driver.catalogOpen = true;
         driver.dailyCounterOffscreen = true;
         try {
-            new IOSMyProgramsPageObject(driver).openProgramSelector();
+            programsPage(driver).openProgramSelector();
             Assert.fail("The catalog must not stand in for a scrolled Today");
         } catch (TimeoutException expected) {
             Assert.assertEquals(0, driver.todayTaps);
@@ -256,7 +272,23 @@ public class IOSMyProgramsScrollUnitTests {
         }
     }
 
+    private static IOSMyProgramsPageObject programsPage(ScrollDriver fixture) {
+        return new IOSMyProgramsPageObject(fixture) {
+            @Override public org.openqa.selenium.support.ui.WebDriverWait createWait(long seconds) {
+                return FixtureClock.waitFor(fixture, seconds);
+            }
+        };
+    }
+
     private static final class ScrollDriver extends RemoteWebDriver {
+        boolean programRows;
+        String programRow(String name, int y) {
+            return "<XCUIElementTypeOther visible='true' x='16' y='" + (y + contentOffset)
+                    + "' width='382' height='64'><XCUIElementTypeOther>"
+                    + node("XCUIElementTypeStaticText", name, y + contentOffset + 20, 19)
+                    + node("XCUIElementTypeStaticText", "DAY 1 OF 4", y + contentOffset + 40, 14)
+                    + "</XCUIElementTypeOther></XCUIElementTypeOther>";
+        }
         int gestures;
         int reverseGestures;
         int contentOffset;
@@ -365,9 +397,11 @@ public class IOSMyProgramsScrollUnitTests {
                     + "<XCUIElementTypeScrollView visible='true' x='16' y='" + (300 + sheetOffset)
                     + "' width='382' height='500'>"
                     + node("XCUIElementTypeStaticText", "MAIN JOURNEY", 300 + contentOffset, 12)
-                    + node("XCUIElementTypeStaticText", "Sex Is a Skill", 400 + contentOffset, 19)
+                    + (programRows ? programRow("Sex Is a Skill", 380) :
+                        node("XCUIElementTypeStaticText", "Sex Is a Skill", 400 + contentOffset, 19))
                     + node("XCUIElementTypeStaticText", "✓", 406 + contentOffset, 20)
-                    + node("XCUIElementTypeStaticText", "Keep It Hard", 650 + contentOffset, 19)
+                    + (programRows ? programRow("Keep It Hard", 630) :
+                        node("XCUIElementTypeStaticText", "Keep It Hard", 650 + contentOffset, 19))
                     // UIKit can report an element visible even while its bounds are clipped.
                     + node("XCUIElementTypeStaticText", "Add a program",
                             ctaY + (moveOutsideOnly ? outsideOffset : contentOffset), 20)

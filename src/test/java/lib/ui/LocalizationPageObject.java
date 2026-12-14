@@ -7,6 +7,7 @@ import lib.LocalizationDeviceState;
 import lib.Platform;
 import lib.ui.factories.OnboardingPageObjectFactory;
 import lib.ui.factories.CoachFlowPageObjectFactory;
+import lib.ui.ios.iOSCoachFlowPageObject;
 import org.junit.Assert;
 import org.openqa.selenium.*;
 import org.openqa.selenium.remote.RemoteWebDriver;
@@ -139,10 +140,18 @@ public class LocalizationPageObject extends MainPageObject {
         Assert.assertTrue("Invalid email left the login screen", isElementVisible(input));
     }
 
+    protected boolean welcomeReadyForBootstrap() {
+        if (isElementVisible(locator("welcome.login", "btnLogin", "XCUIElementTypeButton"))) return true;
+        // The bootstrap runs in English before switching locale. Keep assertWelcome's exact translations.
+        return !android && "en".equals(language) && fixture.optional("locator.welcome.login") == null
+                && isElementVisible(iOSCoachFlowPageObject.WELCOME_START_BUTTON)
+                && isElementVisible(iOSCoachFlowPageObject.WELCOME_LOGIN_BUTTON);
+    }
+
     public void waitForEntryScreen() {
         createWait(30).withMessage("No entry screen after localization bootstrap").until(ignored -> {
             closeLaunchOverlays();
-            return isElementVisible(locator("welcome.login", "btnLogin", "XCUIElementTypeButton"))
+            return welcomeReadyForBootstrap()
                     || isElementVisible(locator("login.title", "tvTitleText", "XCUIElementTypeStaticText"))
                     || isElementVisible(android ? androidId("nav_graph_daily")
                             : locator("tab.today", null, "XCUIElementTypeButton"))
@@ -163,17 +172,21 @@ public class LocalizationPageObject extends MainPageObject {
         assertTab("shop", "nav_graph_shop");
     }
 
+    private void closeIosLaunchOverlay(String label) {
+        if (label == null) return;
+        String title = "xpath://XCUIElementTypeStaticText[@label=" + xpathLiteral(label) + " and @visible='true']";
+        if (isElementVisible(title)) {
+            // The unnamed close control is a sibling of the observed heading.
+            waitForElementAndClick(title + "/../XCUIElementTypeButton[not(@name) and @visible='true']",
+                    "Cannot close the iOS launch overlay", 10);
+            waitForElementNotVisible(title, "iOS launch overlay remained visible", 10);
+        }
+    }
+
     public void closeLaunchOverlays() {
-        String promo = fixture.optional("launch.promo.title");
-        if (!android && promo != null) {
-            String title = "xpath://XCUIElementTypeStaticText[@label=" + xpathLiteral(promo) + "]";
-            if (isElementVisible(title)) {
-                // Same container-scoped unnamed-X pattern as the existing
-                // iOS partner-promo helper, observed on this production build.
-                waitForElementAndClick(title + "/../XCUIElementTypeButton[not(@name) and @visible='true']",
-                        "Cannot close observed launch promo", 10);
-                waitForElementNotVisible(title, "Launch promo remained visible", 10);
-            }
+        if (!android) {
+            closeIosLaunchOverlay(fixture.optional("launch.promo.title"));
+            closeIosLaunchOverlay(fixture.optional(language + ".launch.notification.title"));
         }
         if (!android && isElementVisible("xpath://XCUIElementTypeStaticText[@label='Allow notifications to stay on track']")) {
             CoachFlowPageObjectFactory.get(driver).closeNotificationPromptIfPresent();

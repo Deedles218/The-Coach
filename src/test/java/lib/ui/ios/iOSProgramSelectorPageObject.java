@@ -17,6 +17,8 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
     public iOSProgramSelectorPageObject(RemoteWebDriver driver) { super(driver); }
 
     public Rectangle firstCardBounds() {
+        IOSMyProgramsPageObject current = new IOSMyProgramsPageObject(driver);
+        if (current.isOpen()) return current.firstVisibleProgramBounds();
         waitForElementPresent(CARDS, "Selector is not open", 10);
         return driver.findElements(getLocatorByString(CARDS)).stream().filter(WebElement::isDisplayed)
                 .map(WebElement::getRect).min(Comparator.comparingInt(r -> r.y))
@@ -32,6 +34,7 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
         Assert.assertTrue("Only the reviewed selector fixture pair may be changed",
                 "Last Longer".equals(title) || "Keep It Hard".equals(title));
         selectExactProgram(title);
+        awaitFixtureSwitch(title);
     }
 
     /** Explicit customization-account navigation; never changes days or completes cards. */
@@ -81,20 +84,24 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
         if (!title.equalsIgnoreCase(getActiveProgramName())) {
             openProgramSelector();
             selectExactProgram(title);
-            createWait(20).withMessage("Fixture program did not become active: " + title).until(ignored -> {
-                if (isElementVisible("id:Switch program")) {
-                    waitForElementAndClick("id:Switch program", "Cannot confirm the fixture program switch", 5);
-                    return false;
-                }
-                if (isElementVisible("id:To switch back, tap here")) {
-                    waitForElementAndClick("id:OK", "Cannot close the program-switch hint", 5);
-                    return false;
-                }
-                return isElementVisible(ACTIVE_PROGRAM_TITLE)
-                        && title.equalsIgnoreCase(getActiveProgramName());
-            });
+            awaitFixtureSwitch(title);
         }
         waitForSelectedProgram(title);
+    }
+
+    private void awaitFixtureSwitch(String title) {
+        createWait(20).withMessage("Fixture program did not become active: " + title).until(ignored -> {
+            if (isElementVisible("id:Switch program")) {
+                waitForElementAndClick("id:Switch program", "Cannot confirm the fixture program switch", 5);
+                return false;
+            }
+            if (isElementVisible("id:To switch back, tap here")) {
+                waitForElementAndClick("id:OK", "Cannot close the program-switch hint", 5);
+                return false;
+            }
+            return isElementVisible(ACTIVE_PROGRAM_TITLE)
+                    && title.equalsIgnoreCase(getActiveProgramName());
+        });
     }
 
     public void waitForSelectedProgram(String title) {
@@ -114,9 +121,9 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
         Assert.assertNotNull("Destination has no module title", module);
         new WebDriverWait(driver, Duration.ofSeconds(15)).withMessage("Today module does not match selected program: " + module)
                 .until(ignored -> visibleText().contains(normalize(module)));
-        String stage = "Stage " + ((Number)metadata.get("module_current_day")).intValue()
+        String stage = (iOSModulesPageObject.usesModuleDays() ? "Day " : "Stage ") + ((Number)metadata.get("module_current_day")).intValue()
                 + " of " + ((Number)metadata.get("module_total_days")).intValue();
-        Assert.assertEquals("Today stage does not match destination module", stage, getCurrentDayLabel());
+        Assert.assertEquals("Today position does not match destination module", stage, getCurrentDayLabel());
         Set<String> required = new LinkedHashSet<String>();
         for (Map<String,Object> question : (List<Map<String,Object>>)content.get("questions")) {
             if (((String)question.get("id")).startsWith("lesson_")) required.add(normalize((String)question.get("headline")));
@@ -162,7 +169,9 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
     }
 
     public void assertActiveProgramIsFirst(String activeBeforeOpening) {
-        String first = viewport().entrySet().stream().min(Comparator.comparingInt(e -> e.getValue().y))
+        IOSMyProgramsPageObject current = new IOSMyProgramsPageObject(driver);
+        String first = current.isOpen() ? current.firstVisibleProgramTitle()
+                : viewport().entrySet().stream().min(Comparator.comparingInt(e -> e.getValue().y))
                 .orElseThrow(() -> new AssertionError("No visible selector titles")).getKey();
         String code = first.toUpperCase(Locale.ROOT).trim();
         if (code.equals("LAST LONGER")) code = "LL";
@@ -211,6 +220,15 @@ public final class iOSProgramSelectorPageObject extends iOSDailyPlanPageObject {
     }
 
     public void assertProgramsScrollVertically() {
+        assertProgramsScrollVertically(null);
+    }
+
+    public void assertProgramsScrollVertically(String activeBeforeOpening) {
+        IOSMyProgramsPageObject current = new IOSMyProgramsPageObject(driver);
+        if (current.isOpen()) {
+            current.scrollListDownAndBack(activeBeforeOpening == null ? getActiveProgramName() : activeBeforeOpening);
+            return;
+        }
         Map<String,Rectangle> before = viewport();
         Rectangle collectionBefore = waitForElementPresent(COLLECTION, "Selector collection is missing", 10).getRect();
         Rectangle first = firstCardBounds();

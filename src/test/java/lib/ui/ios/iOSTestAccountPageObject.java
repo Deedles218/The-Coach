@@ -16,7 +16,7 @@ import org.openqa.selenium.StaleElementReferenceException;
 import java.util.Collections;
 
 /** iOS account linking through the approved test-account UI. Never deletes accounts. */
-public final class iOSTestAccountPageObject extends MainPageObject {
+public class iOSTestAccountPageObject extends MainPageObject {
     private static final String MAIL_TITLE = anonymousEmailTitleLocator();
     private static final String EXISTING_ACCOUNT_TITLE = existingAccountTitleLocator();
     public iOSTestAccountPageObject(RemoteWebDriver driver) { super(driver); }

@@ -23,6 +23,7 @@ import java.util.function.BooleanSupplier;
 
 public class iOSOnboardingPageObject extends OnboardingPageObject {
     private boolean preserveNotificationPermissionPrompt;
+    private boolean finishingNewJourney;
     private static final String START_BUTTON = iOSCoachFlowPageObject.WELCOME_START_BUTTON;
     private static final String GOAL_TITLE =
             "xpath://XCUIElementTypeStaticText[contains(translate(@name, "
@@ -107,24 +108,17 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
             if (!notificationPermissionPromptIsVisible()) {
                 createWait(25).withMessage("Fresh iOS push journey opened neither Start, Main Journey nor the notification prompt")
                         .until(ignored -> isElementVisible(START_BUTTON)
-                                || isFreshPushMainSelectionVisible() || notificationPermissionPromptIsVisible());
-                if (!isFreshPushMainSelectionVisible() && !notificationPermissionPromptIsVisible()) {
+                                || isFreshMainSelectionVisible() || notificationPermissionPromptIsVisible());
+                if (!isFreshMainSelectionVisible() && !notificationPermissionPromptIsVisible()) {
                     completeNewUserJourneyToPaywall(lib.Platform.getInstance().getOnboardingGoal());
                 }
                 createWait(25).withMessage("Fresh iOS push journey did not reach Main Journey or the notification prompt")
                         .until(ignored -> {
                             closePaywallsAndPopupsUntil(() -> notificationPermissionPromptIsVisible()
-                                    || isFreshPushMainSelectionVisible());
-                            return notificationPermissionPromptIsVisible() || isFreshPushMainSelectionVisible();
+                                    || isFreshMainSelectionVisible());
+                            return notificationPermissionPromptIsVisible() || isFreshMainSelectionVisible();
                         });
-                if (isFreshPushMainSelectionVisible()) {
-                    IOSProgramSelectionPageObject selection = new IOSProgramSelectionPageObject(driver);
-                    String main = selection.showMyJourney();
-                    selection.acceptRecommendation(main);
-                    selection.selectOnly(java.util.Collections.emptyList());
-                    selection.openSummary();
-                    selection.start(main);
-                }
+                completeFreshMainSelectionIfPresent();
             }
             createWait(20).withMessage("iOS notification prompt did not appear during fresh onboarding")
                     .until(ignored -> {
@@ -136,7 +130,18 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
         }
     }
 
-    private boolean isFreshPushMainSelectionVisible() {
+    boolean completeFreshMainSelectionIfPresent() {
+        if (!isFreshMainSelectionVisible()) return false;
+        IOSProgramSelectionPageObject selection = new IOSProgramSelectionPageObject(driver);
+        String main = selection.showMyJourney();
+        selection.acceptRecommendation(main);
+        selection.selectOnly(java.util.Collections.emptyList());
+        selection.openSummary();
+        selection.start(main);
+        return true;
+    }
+
+    private boolean isFreshMainSelectionVisible() {
         return isElementVisible("id:SHOW MY JOURNEY") || isElementVisible("id:SOUNDS GOOD");
     }
 
@@ -264,7 +269,7 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
                 completeAdditionalGoalsIfPresent();
                 continue;
             }
-            if (isPaywallVisible() || isElementVisible(TODAY_TAB) || isFreshPushMainSelectionVisible()
+            if (isPaywallVisible() || isElementVisible(TODAY_TAB) || isFreshMainSelectionVisible()
                     || isElementVisible(iOSCoachFlowPageObject.PARTNER_PROMO_TITLE)
                     || isElementVisible(iOSCoachFlowPageObject.CONTENT_PROMO_TITLE)) {
                 return;
@@ -292,7 +297,7 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
                 createWait(15).withMessage("iOS questionnaire has no actionable answer or destination")
                         .until(ignored -> notificationPermissionPromptIsVisible()
                                 || isElementVisible(WORKBOOK_CLOSE)
-                                || isPaywallVisible() || isElementVisible(TODAY_TAB) || isFreshPushMainSelectionVisible()
+                                || isPaywallVisible() || isElementVisible(TODAY_TAB) || isFreshMainSelectionVisible()
                                 || isElementVisible(iOSCoachFlowPageObject.PARTNER_PROMO_TITLE)
                                 || isElementVisible(iOSCoachFlowPageObject.CONTENT_PROMO_TITLE)
                                 || isElementVisible(GRAPHICAL_CLOSENESS_QUESTION)
@@ -504,6 +509,20 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
         return closePaywallsAndPopupsUntil(destinationVisible, false);
     }
 
+    public static String feedbackInvitationCloseLocator() {
+        return "xpath://XCUIElementTypeOther[XCUIElementTypeStaticText[@name='Got a minute?' and @visible='true']"
+                + " and XCUIElementTypeButton[@name='SHARE FEEDBACK' and @visible='true']"
+                + " and count(XCUIElementTypeButton[not(@name) and @visible='true'])=1]"
+                + "/XCUIElementTypeButton[not(@name) and @visible='true' and @enabled='true']";
+    }
+
+    static boolean dismissFeedbackInvitationIfPresent(lib.ui.MainPageObject page) {
+        if (!page.isElementVisible("id:Got a minute?")) return false;
+        page.waitForElementAndClick(feedbackInvitationCloseLocator(), "Feedback invitation has no unique close button", 10);
+        page.waitForElementNotVisible("id:Got a minute?", "Feedback invitation did not close", 10);
+        return true;
+    }
+
     private int closePaywallsAndPopupsUntil(BooleanSupplier destinationVisible, boolean preservePartnerOffer) {
         int paywallsClosed = 0;
         for (int attempt = 0; attempt < MAX_TRANSIENT_SCREENS; attempt++) {
@@ -514,6 +533,7 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
             if (acceptSystemAlertIfPresent()) {
                 continue;
             }
+            if (dismissFeedbackInvitationIfPresent(this)) continue;
             if (dismissOptionalEmailWarningIfPresent()) continue;
             if (notificationPermissionPromptIsVisible()) {
                 new iOSCoachFlowPageObject(driver).closeNotificationPromptIfPresent();
@@ -590,9 +610,21 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
     }
 
     @Override
+    protected int finishNewUserJourneyToToday() {
+        finishingNewJourney = true;
+        try {
+            return super.finishNewUserJourneyToToday();
+        } finally {
+            finishingNewJourney = false;
+        }
+    }
+
+    @Override
     @Step("Wait for iOS Today")
     public void waitForToday() {
         createWait(30).withMessage("iOS Today tab did not open after onboarding").until(webDriver -> {
+            if (dismissFeedbackInvitationIfPresent(this)) return false;
+            if (finishingNewJourney && completeFreshMainSelectionIfPresent()) return false;
             if (dismissOptionalEmailWarningIfPresent()) return false;
             new iOSCoachFlowPageObject(driver).closeContentPromoIfPresent();
             new iOSCoachFlowPageObject(driver).closePartnerPromoIfPresent();
@@ -625,7 +657,7 @@ public class iOSOnboardingPageObject extends OnboardingPageObject {
                 || isElementVisible(iOSCoachFlowPageObject.PARTNER_PROMO_TITLE)
                 || isElementVisible(iOSCoachFlowPageObject.CONTENT_PROMO_TITLE)
                 || isElementVisible(TODAY_TAB)
-                || isFreshPushMainSelectionVisible()
+                || isFreshMainSelectionVisible()
                 || isProgramPickerVisible()
                 || !driver.findElements(By.xpath("//XCUIElementTypeWebView[@visible='true']")).isEmpty()
                 || !driver.findElements(By.xpath(

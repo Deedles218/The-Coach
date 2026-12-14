@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
-/** One lease and server snapshot for the authenticated preprod test account. */
+/** One lease and server snapshot for the authenticated QA profile. */
 final class AccountUserDataSnapshot {
     private final Process process;
     private final BufferedReader replies;
@@ -19,20 +19,21 @@ final class AccountUserDataSnapshot {
         this.replies = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
     }
 
-    @Step("Save preprod QA account data")
+    @Step("Save QA account data (COA-9950)")
     private void waitForSave() {
         expect("SAVED");
     }
 
-    static AccountUserDataSnapshot save(RemoteWebDriver session, String email, String uid) {
-        return save(session, email, uid, false);
+    static AccountUserDataSnapshot save(RemoteWebDriver session, String email, String uid, String environment) {
+        return save(session, email, uid, environment, false);
     }
 
-    static AccountUserDataSnapshot saveFreshAndroid(RemoteWebDriver session) {
-        return save(session, "", "", true);
+    static AccountUserDataSnapshot saveFreshAndroid(RemoteWebDriver session, String environment) {
+        return save(session, "", "", environment, true);
     }
 
-    private static AccountUserDataSnapshot save(RemoteWebDriver session, String email, String uid, boolean freshAndroid) {
+    private static AccountUserDataSnapshot save(RemoteWebDriver session, String email, String uid,
+                                                String environment, boolean freshAndroid) {
         Platform platform = Platform.getInstance();
         String device = capability(session, "udid");
         if ((!platform.isIOS() && !platform.isAndroid()) || device == null) {
@@ -48,6 +49,10 @@ final class AccountUserDataSnapshot {
         }
         ProcessBuilder builder = new ProcessBuilder("python3", "scripts/qa_userdata_snapshot.py",
                 "--platform", platform.isIOS() ? "ios" : "android", "--device", device, "--app", app);
+        if (environment != null) {
+            builder.command().add("--environment");
+            builder.command().add(environment);
+        }
         if (freshAndroid) builder.command().add("--fresh-android");
         builder.environment().put("COACH_SNAPSHOT_EMAIL", email);
         builder.environment().put("COACH_SNAPSHOT_UID", uid);
@@ -66,7 +71,18 @@ final class AccountUserDataSnapshot {
         }
     }
 
-    static String iosAccountBundle(RemoteWebDriver session) {
+    static String iosEnvironment(RemoteWebDriver session) {
+        String bundle = iosAccountBundle(session);
+        if ("com.vamapps.preprod.The-Coach".equals(bundle) || "com.vamapps.preprod.The-Coach-for-her".equals(bundle)) {
+            return "preprod";
+        }
+        if ("com.vamapps.The-Coach".equals(bundle) || "com.vamapps.The-Coach-for-her".equals(bundle)) {
+            return "prod";
+        }
+        return null;
+    }
+
+    private static String iosAccountBundle(RemoteWebDriver session) {
         String configured = System.getProperty("ios.bundleId", System.getenv("IOS_BUNDLE_ID"));
         String observed = capability(session, "bundleId");
         if (observed == null || ("com.apple.TestFlight".equals(observed) && TestFlightHandoff.enabled())) {
@@ -82,7 +98,7 @@ final class AccountUserDataSnapshot {
         return value == null || value.toString().trim().isEmpty() ? null : value.toString();
     }
 
-    @Step("Restore preprod QA account data")
+    @Step("Restore QA account data (COA-9950)")
     void restore() {
         try {
             process.getOutputStream().close();
