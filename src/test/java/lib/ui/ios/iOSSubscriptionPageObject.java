@@ -11,6 +11,7 @@ import org.openqa.selenium.Rectangle;
 import org.openqa.selenium.TimeoutException;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.remote.RemoteWebDriver;
+import org.openqa.selenium.support.ui.Quotes;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -76,7 +77,7 @@ public class iOSSubscriptionPageObject extends SubscriptionPageObject {
     );
 
     public iOSSubscriptionPageObject(RemoteWebDriver driver) {
-        super(driver);
+        super(driver, PAYWALL_MARKER, RESTORE_BUTTON);
     }
 
     @Override
@@ -297,7 +298,7 @@ public class iOSSubscriptionPageObject extends SubscriptionPageObject {
     @Override
     @Step("Tap iOS Restore and verify response")
     public void tapRestoreAndAssertResult() {
-        waitForElementAndClick(RESTORE_BUTTON, "Cannot tap iOS Restore", 15);
+        tapRestore();
         createWait(35).withMessage("iOS Restore did not produce restored access or an explicit result\n")
                 .until(webDriver -> isElementVisible(TODAY_TAB)
                         || isElementVisible(PREMIUM_MARKER)
@@ -311,6 +312,19 @@ public class iOSSubscriptionPageObject extends SubscriptionPageObject {
         String evidence = lib.TestData.sanitizeSensitiveData(String.join("\n", observed))
                 .replaceAll("(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", "[account]");
         io.qameta.allure.Allure.addAttachment("Observed iOS Restore result", evidence);
+    }
+
+    @Override
+    protected String restoreMessageLocator(String text) {
+        return "xpath://XCUIElementTypeStaticText[@visible='true' and (@name=" + Quotes.escape(text)
+                + " or @label=" + Quotes.escape(text) + ")]";
+    }
+
+    @Override
+    protected void dismissRestoreMessageIfPresent(String text) {
+        String ok = "xpath://XCUIElementTypeAlert[.//XCUIElementTypeStaticText[@name=" + Quotes.escape(text)
+                + " or @label=" + Quotes.escape(text) + "]]//XCUIElementTypeButton[@name='OK']";
+        if (isElementVisible(ok)) waitForElementAndClick(ok, "Cannot dismiss the expiry alert", 5);
     }
 
     private boolean termsDestinationIsVisible() {

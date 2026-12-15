@@ -12,6 +12,7 @@ import org.openqa.selenium.StaleElementReferenceException;
 import org.openqa.selenium.TimeoutException;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.remote.RemoteWebDriver;
+import org.openqa.selenium.support.ui.Quotes;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -72,7 +73,7 @@ public class AndroidSubscriptionPageObject extends SubscriptionPageObject {
     };
 
     public AndroidSubscriptionPageObject(RemoteWebDriver driver) {
-        super(driver);
+        super(driver, PAYWALL, RESTORE_BUTTON);
     }
 
     public boolean isPaywallDisplayed() { return isElementVisible(PAYWALL); }
@@ -219,7 +220,7 @@ public class AndroidSubscriptionPageObject extends SubscriptionPageObject {
     @Override
     @Step("Tap Android Restore and verify response")
     public void tapRestoreAndAssertResult() {
-        waitForElementAndClick(RESTORE_BUTTON, "Cannot tap Android Restore", 15);
+        tapRestore();
         createWait(35).withMessage("Android Restore did not produce restored access or an explicit result\n")
                 .until(webDriver -> isElementVisible(TODAY_TAB)
                         || restoreResultIsVisible());
@@ -296,6 +297,19 @@ public class AndroidSubscriptionPageObject extends SubscriptionPageObject {
 
     private boolean isGooglePlayForeground() {
         return "com.android.vending".equals(currentAndroidPackage());
+    }
+
+    @Override
+    protected String restoreMessageLocator(String text) {
+        return "xpath://*[(self::android.widget.TextView or self::android.widget.Toast) and not(@displayed='false') and @text="
+                + Quotes.escape(text) + "]";
+    }
+
+    @Override
+    protected void dismissRestoreMessageIfPresent(String text) {
+        String ok = "xpath://*[@resource-id='android:id/button1' and translate(@text,'ok','OK')='OK'"
+                + " and ancestor::*[.//android.widget.TextView[@text=" + Quotes.escape(text) + "]]]";
+        if (isElementVisible(ok)) waitForElementAndClick(ok, "Cannot dismiss the expiry dialog", 5);
     }
 
     private boolean termsDestinationIsVisible() {

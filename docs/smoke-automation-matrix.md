@@ -62,9 +62,42 @@ a sandbox transaction:
 -Dios.onboarding.steps=id:<step1>,id:<step2>,...
 ```
 
-The suite covers the selected-period free-trial purchase and `RESTORE
-PURCHASES`. A restore is accepted when it restores premium access or returns an
-explicit Sandbox result such as an expired subscription.
+COA-755 covers the selected-period free trial. Run each COA-872 method separately
+with a dedicated StoreKit Sandbox or Google Play license tester whose store
+purchase history is already active or expired. Start the app at fresh onboarding
+with no paid access applied locally. Both cases use the same reviewed paid text
+lesson on that build, with an exact first-slide body string unique to its reader.
+The expired case also needs the exact user-facing expiry message for the build
+and locale. Confirm the lesson is subscription-only in the fixture catalog.
+
+| Store history | iOS method in `tests.StoreKitPurchaseTests` | Android method in `tests.AndroidPurchaseTests` |
+|---|---|---|
+| Active | `testRestorePurchasesInStoreKitSandbox` | `testRestorePurchasesReturnsExplicitResult` |
+| Expired | `testExpiredRestoreBlocksPaidLesson` | `testExpiredRestoreBlocksPaidLesson` |
+
+Select the method with `-Dtest=Class#method` and pass
+`-Dcoach.mobileCases.fixture=/path/to/restore.properties` alongside the usual
+Appium device/build settings. On Android use a fresh APK installation,
+`-Dgoogleplay.licenseTester=true` and `-Dpurchase.allow=true`. The UTF-8 fixture
+uses the existing mobile-case format. Set these values from the prepared build:
+
+```properties
+platform=<ios or android>
+app.id=<bundle ID or Android package>
+source.version=<build version>
+environment=<test environment>
+COA-872.storeHistory=<ACTIVE or EXPIRED>
+COA-872.program=<program displayed on Today>
+COA-872.day=<displayed day or stage label>
+COA-872.lessonTitle=<paid lesson card title>
+COA-872.lessonBody=<exact visible first-slide body text>
+COA-872.expiredMessage=<exact expiry message, required for EXPIRED>
+```
+
+After active Restore the original paywall must close and the selected reader
+must show the expected body. After expired Restore the expiry message must
+appear, then opening the same lesson from Today must show a loaded subscription
+paywall with the protected body hidden.
 
 ## App-side accessibility/test ID contract
 

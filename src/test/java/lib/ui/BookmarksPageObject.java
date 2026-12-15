@@ -133,6 +133,18 @@ public abstract class BookmarksPageObject extends MainPageObject {
         return isElementPresent(ACTIVE_BOOKMARK);
     }
 
+    @Step("Tap the named lesson card in the current Daily Plan")
+    public void tapDailyLessonCard(String title) {
+        String card = dailyPlanCardFor(title);
+        swipeUpToFindFirstVisibleElement(new String[]{card}, "Daily Plan lesson is absent: " + title, 8);
+        Assert.assertEquals("Expected a unique Daily Plan lesson card: " + title, 1, getAmountElements(card));
+        waitForElementAndClick(card, "Cannot open Daily Plan lesson: " + title, 10);
+    }
+
+    public void assertLessonSlideHidden(String text) {
+        Assert.assertFalse("The restricted lesson body is visible", isElementVisible(slideText(text)));
+    }
+
     @Step("Open content from Today: {title}")
     public void openContentFromToday(String title) {
         if (isElementPresent(BOOKMARKS_TITLE)) backFromBookmarks();
